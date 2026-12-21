@@ -96,7 +96,7 @@ public final class UiKit {
                 R.drawable.bg_avatar_3, R.drawable.bg_avatar_4, R.drawable.bg_avatar_5};
         View bg = new View(c); bg.setBackgroundResource(res[Math.abs(variant) % res.length]);
         f.addView(bg, new FrameLayout.LayoutParams(-1, -1));
-        TextView t = text(c, letter, 19, 0xFFFFFFFF, true); t.setGravity(Gravity.CENTER);
+        TextView t = text(c, letter, 19, dark ? 0xFF9FC2FF : 0xFF2D5FA8, true); t.setGravity(Gravity.CENTER);
         f.addView(t, new FrameLayout.LayoutParams(-1, -1));
         if (dot != 0) {
             View d = new View(c);
@@ -188,6 +188,9 @@ public final class UiKit {
 
     /** 聊天气泡：mine 右蓝 / peer 左主题色；type 0=文字 1=图片 2=语音 3=文件 */
     public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant) {
+        return bubble(c, mine, type, s, variant, false);
+    }
+    public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant, boolean delivered) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(mine ? Gravity.END : Gravity.START);
         row.setPadding(0, dp(c, 7), 0, dp(c, 7));
@@ -228,6 +231,12 @@ public final class UiKit {
         if (mine) {
             FrameLayout a = avatar(c, "我", 0, 0);
             a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
+        }
+        if (delivered && mine) {
+            TextView flag = text(c, "已送达", 10, sub(), false);
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-2, -2);
+            fp.rightMargin = dp(c, 6); fp.gravity = Gravity.BOTTOM;
+            row.addView(flag, fp);
         }
         return row;
     }

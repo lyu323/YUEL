@@ -70,7 +70,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         if (msgList == null) return;
         msgList.removeAllViews();
         for (final YuelModels.Message m : YuelRepo.get(this).db().messages(convId)) {
-            LinearLayout row = UiKit.bubble(this, m.mine == 1, m.type, m.body, 1);
+            LinearLayout row = UiKit.bubble(this, m.mine == 1, m.type, m.body, 1, m.delivered == 1);
             row.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
                     new androidx.appcompat.app.AlertDialog.Builder(ChatActivity.this)

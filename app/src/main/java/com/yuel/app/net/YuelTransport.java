@@ -17,8 +17,11 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.HashSet;
+import java.util.Set;
 
-/** YUEL 2.0.0 真实局域网传输：UDP 发现 + 加密消息广播 + TCP 文件收发。 */
+/** YUEL 2.2.0 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
+ *  UDP/TCP 监听均带自动重连，网络切换后不会永久失效。 */
 public final class YuelTransport {
     public static final int UDP_PORT = 19876, TCP_PORT = 19877;
     private static final YuelTransport I = new YuelTransport();
@@ -27,6 +30,8 @@ public final class YuelTransport {
     private volatile boolean running = false;
     private WifiManager.MulticastLock lock;
     private volatile long sent = 0, received = 0, bytesSent = 0, bytesReceived = 0;
+    private volatile long acksSent = 0, acksReceived = 0;
+    private volatile String udpState = "未启动", tcpState = "未启动";
     private YuelTransport() {}
 
     public synchronized void start(Context ctx) {
@@ -46,13 +51,9 @@ public final class YuelTransport {
         tcp.setDaemon(true); tcp.start();
         Thread hello = new Thread(new Runnable() {
             @Override public void run() {
-                for (int i = 0; i < 3 && running; i++) {
-                    sendHello(true, null);
-                    try { Thread.sleep(1500L); } catch (InterruptedException ignored) {}
-                }
                 while (running) {
                     sendHello(true, null);
-                    try { Thread.sleep(15000L); } catch (InterruptedException ignored) {}
+                    try { Thread.sleep(5000L); } catch (InterruptedException ignored) {}
                 }
             }
         }, "yuel-hello");
@@ -60,52 +61,65 @@ public final class YuelTransport {
     }
 
     private void udpLoop() {
-        DatagramSocket s = null;
-        try {
-            s = new DatagramSocket(UDP_PORT); s.setReuseAddress(true); s.setBroadcast(true);
-            byte[] buf = new byte[64 * 1024];
-            while (running) {
-                DatagramPacket p = new DatagramPacket(buf, buf.length);
-                s.receive(p);
-                String json = new String(p.getData(), p.getOffset(), p.getLength(), "UTF-8");
-                received++; bytesReceived += p.getLength();
-                YuelRepo.get(c).onPacket(json, p.getAddress().getHostAddress());
-            }
-        } catch (Exception ignored) {
-        } finally { if (s != null) try { s.close(); } catch (Exception ignored) {} }
+        while (running) {
+            DatagramSocket s = null;
+            try {
+                s = new DatagramSocket(null);
+                s.setReuseAddress(true); s.setBroadcast(true);
+                s.bind(new java.net.InetSocketAddress(UDP_PORT));
+                udpState = "监听中";
+                byte[] buf = new byte[64 * 1024];
+                while (running) {
+                    DatagramPacket p = new DatagramPacket(buf, buf.length);
+                    s.receive(p);
+                    String json = new String(p.getData(), p.getOffset(), p.getLength(), "UTF-8");
+                    received++; bytesReceived += p.getLength();
+                    YuelRepo.get(c).onPacket(json, p.getAddress().getHostAddress());
+                }
+            } catch (Exception e) {
+                udpState = "重连中";
+            } finally { if (s != null) try { s.close(); } catch (Exception ignored) {} }
+            if (running) try { Thread.sleep(1200L); } catch (InterruptedException ignored) {}
+        }
     }
 
     private void tcpLoop() {
-        ServerSocket ss = null;
-        try {
-            ss = new ServerSocket(TCP_PORT);
-            while (running) {
-                final Socket sk = ss.accept();
-                Thread t = new Thread(new Runnable() {
-                    @Override public void run() {
-                        try {
-                            sk.setSoTimeout(20000);
-                            DataInputStream in = new DataInputStream(sk.getInputStream());
-                            String name = in.readUTF(); long len = in.readLong();
-                            File dir = new File(c.getFilesDir(), "yuel_files");
-                            if (!dir.exists()) dir.mkdirs();
-                            File out = new File(dir, System.currentTimeMillis() + "_" + name.replace('/', '_'));
-                            FileOutputStream fo = new FileOutputStream(out);
-                            byte[] b = new byte[8192]; long left = len;
-                            while (left > 0) {
-                                int n = in.read(b, 0, (int) Math.min(b.length, left));
-                                if (n < 0) break;
-                                fo.write(b, 0, n); left -= n;
-                            }
-                            fo.flush(); fo.close();
-                            YuelRepo.get(c).onFileReceived(name, out.getAbsolutePath(), sk.getInetAddress().getHostAddress());
-                        } catch (Exception ignored) {} finally { try { sk.close(); } catch (Exception ignored) {} }
-                    }
-                }, "yuel-file");
-                t.setDaemon(true); t.start();
-            }
-        } catch (Exception ignored) {
-        } finally { if (ss != null) try { ss.close(); } catch (Exception ignored) {} }
+        while (running) {
+            ServerSocket ss = null;
+            try {
+                ss = new ServerSocket(); ss.setReuseAddress(true);
+                ss.bind(new java.net.InetSocketAddress(TCP_PORT));
+                tcpState = "监听中";
+                while (running) {
+                    final Socket sk = ss.accept();
+                    Thread t = new Thread(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                sk.setSoTimeout(30000);
+                                DataInputStream in = new DataInputStream(sk.getInputStream());
+                                String name = in.readUTF(); long len = in.readLong();
+                                File dir = new File(c.getFilesDir(), "yuel_files");
+                                if (!dir.exists()) dir.mkdirs();
+                                File out = new File(dir, System.currentTimeMillis() + "_" + name.replace('/', '_'));
+                                FileOutputStream fo = new FileOutputStream(out);
+                                byte[] b = new byte[8192]; long left = len;
+                                while (left > 0) {
+                                    int n = in.read(b, 0, (int) Math.min(b.length, left));
+                                    if (n < 0) break;
+                                    fo.write(b, 0, n); left -= n;
+                                }
+                                fo.flush(); fo.close();
+                                YuelRepo.get(c).onFileReceived(name, out.getAbsolutePath(), sk.getInetAddress().getHostAddress());
+                            } catch (Exception ignored) {} finally { try { sk.close(); } catch (Exception ignored) {} }
+                        }
+                    }, "yuel-file");
+                    t.setDaemon(true); t.start();
+                }
+            } catch (Exception e) {
+                tcpState = "重连中";
+            } finally { if (ss != null) try { ss.close(); } catch (Exception ignored) {} }
+            if (running) try { Thread.sleep(1200L); } catch (InterruptedException ignored) {}
+        }
     }
 
     public void sendHello(boolean reply, String onlyIp) {
@@ -120,10 +134,13 @@ public final class YuelTransport {
         } catch (Exception ignored) {}
     }
 
+    /** 广播 + 已发现对端单播，IP 去重避免同包重复送达 */
     public void send(String json) {
         if (!running || c == null) return;
-        sendTo(json, "255.255.255.255");
-        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers()) sendTo(json, p.ip);
+        Set<String> ips = new HashSet<>();
+        ips.add("255.255.255.255");
+        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers()) ips.add(p.ip);
+        for (String ip : ips) sendTo(json, ip);
     }
     public void sendTo(String json, String ip) {
         DatagramSocket s = null;
@@ -136,7 +153,19 @@ public final class YuelTransport {
         } finally { if (s != null) try { s.close(); } catch (Exception ignored) {} }
     }
 
-    /** 真实 TCP 文件发送：InputStream + 文件名 → 最近发现的局域网对端 */
+    /** 送达回执：收到 msg 后回 ack，发送方据此标记「已送达」 */
+    public void sendAck(String to, String packetId, String ip) {
+        if (!running || c == null) return;
+        try {
+            JSONObject j = new JSONObject();
+            j.put("t", "ack"); j.put("from", YuelRepo.get(c).selfId());
+            j.put("to", to); j.put("id", packetId);
+            if (ip != null) sendTo(j.toString(), ip); else send(j.toString());
+            acksSent++;
+        } catch (Exception ignored) {}
+    }
+
+    /** 真实 TCP 文件发送：InputStream + 文件名 → 已发现的局域网对端 */
     public boolean sendFile(InputStream in, String name, long size) {
         if (c == null) return false;
         java.util.List<com.yuel.app.data.YuelModels.Peer> ps = YuelRepo.get(c).db().peers();
@@ -160,13 +189,18 @@ public final class YuelTransport {
     }
 
     public String status() {
-        return "YuelTransport/2.1.0 · UDP " + UDP_PORT + " / TCP " + TCP_PORT
+        return "YuelTransport/2.2.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
-                + " · 对端 " + YuelRepo.get(c).db().peers().size() + " 台 · " + (running ? "运行中" : "未启动");
+                + " · ack " + acksSent + "/" + acksReceived
+                + " · 对端 " + (c == null ? 0 : YuelRepo.get(c).db().peers().size()) + " 台 · " + (running ? "运行中" : "未启动");
     }
     public boolean running() { return running; }
     public long bytesSent() { return bytesSent; }
     public long bytesReceived() { return bytesReceived; }
     public long packetsSent() { return sent; }
     public long packetsReceived() { return received; }
+    public void onAckReceived() { acksReceived++; }
+    public long acksSent() { return acksSent; }
+    public long acksReceived() { return acksReceived; }
+    public String udpState() { return udpState; }
 }

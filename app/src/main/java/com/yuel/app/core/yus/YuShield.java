@@ -10,6 +10,7 @@ import com.yuel.app.core.yec.YecKeyVault;
 import com.yuel.app.core.yec.YecLifecycleContract;
 import com.yuel.app.core.yec.YecRuntime;
 import com.yuel.app.core.yec.YecStabilityGuard;
+import com.yuel.app.net.YuelTransport;
 
 /** YU盾 / YUS 主系统：聚合 YEC 自检、能力边界、稳定性与版本契约，产出可读报告。 */
 public final class YuShield {
@@ -26,15 +27,16 @@ public final class YuShield {
                 YecRuntime.selfTest() ? safe : notice);
         r.add("密码学自检（KAT）", "HKDF-SHA256 " + YecCipher.kat() + " · AES-256-GCM " + YecCipher.cipherKat()
                 + "\n分块完整性 " + YecIntegrity.kat() + "\n" + YecIntegrity.status(), safe);
-        r.add("域分离与防重放", "域 " + Yec.DOMAINS.length + " 路（msg/ratchet/vault/pay/voip/meta/identity/near/im/arch/share）"
-                + "\n" + YecCrypto.status(), safe);
+        r.add("域分离与防重放", "域 " + Yec.DOMAINS.length + " 路 · 按对端独立窗口 " + YecCrypto.lanWindows() + " 路"
+                + "\n共享协议密钥跨设备 KAT 已纳入 YEC 自检 · " + YecCrypto.status(), safe);
         r.add("主密钥与身份", YecKeyVault.status(c), safe);
         r.add("稳定性护栏", YecStabilityGuard.status(), safe);
         r.add("生命周期契约", YecLifecycleContract.status(), safe);
         r.add("系统能力边界", YuShieldBoundary.status(), YuShieldBoundary.rootChannelClosed() ? safe : notice);
         r.add("退出路径守护", "主线程守卫已安装 · 退出清栈 finishAndRemoveTask · CLEAR_TASK 契约", safe);
-        r.add("UI 设计系统", "YUEL 2.0.0 · 图二侧滑抽屉 / 图三 4 tab 与 + 号菜单 · 夜间语义色"
-                + "\n双 App 图标（默认 / 黑金专属）· 语义色由 YuShieldPolicy 与 YEC 联动", safe);
+        r.add("局域网链路与扫码", YuelTransport.get().status()
+                + "\n消息：共享密钥封装 → UDP 定向/广播 → 对端分窗口防重放解封 → ack 送达回执"
+                + "\n扫码：相机 NV21 旋转纠正 + ZXing 多尺度解码 → YUEL:ADD/PAY/JOIN/MSG 协议边界", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;

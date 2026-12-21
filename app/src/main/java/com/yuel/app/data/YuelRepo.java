@@ -114,15 +114,16 @@ public final class YuelRepo {
         if (text == null || text.trim().isEmpty()) return false;
         String body = YecStabilityGuard.limitText(text.trim());
         long ts = System.currentTimeMillis();
-        insertMessage(convId, selfId(), selfName(), body, ts, 1, type);
+        String mid = insertMessage(convId, selfId(), selfName(), body, ts, 1, type);
         touchConv(convId, type == 1 ? "[图片] " + body : type == 3 ? "[文件] " + body : body, 0);
-        String token = YecCrypto.seal(c, "msg", ts, selfId(), "broadcast", body);
+        String token = YecCrypto.sealLan(c, "msg", selfId(), "broadcast", body);
         if (token == null) return false;
         try {
             JSONObject j = new JSONObject();
             j.put("t", "msg"); j.put("id", "p" + YuelDb.newId());
             j.put("from", selfId()); j.put("name", selfName());
             j.put("conv", convId); j.put("c", token); j.put("ts", ts); j.put("type", type);
+            j.put("pid", mid);
             // 定向：单聊只发给该对端 IP，群聊/频道广播
             YuelModels.Conv cv = conv(convId);
             String target = null;
@@ -136,13 +137,16 @@ public final class YuelRepo {
         YuelBus.get().post("message");
         return true;
     }
-    private void insertMessage(String convId, String fromId, String fromName, String body,
+    private String insertMessage(String convId, String fromId, String fromName, String body,
                                long ts, int mine, int type) {
+        String id = "m_" + YuelDb.newId();
         ContentValues v = new ContentValues();
-        v.put("id", "m_" + YuelDb.newId()); v.put("conv_id", convId);
+        v.put("id", id); v.put("conv_id", convId);
         v.put("from_id", fromId); v.put("from_name", fromName); v.put("body", body);
         v.put("ts", ts); v.put("mine", mine); v.put("type", type);
+        v.put("delivered", mine == 0 ? 1 : 0);
         db.put("messages", v);
+        return id;
     }
     public void insertLocalMessage(String convId, String body, int type) {
         insertMessage(convId, selfId(), selfName(), body, System.currentTimeMillis(), 1, type);
@@ -175,16 +179,29 @@ public final class YuelRepo {
                 return;
             }
             if ("msg".equals(t)) {
-                String plain = YecCrypto.open(c, "msg", "broadcast", from, j.optString("c", ""));
+                // 共享协议密钥 + 按发送者独立防重放窗口，跨设备消息不再被密钥不一致丢弃
+                String plain = YecCrypto.openLan(c, "msg", "broadcast", from, j.optString("c", ""));
                 if (plain == null) return; // 篡改/重放/跨域 fail-closed
                 String cid = j.optString("conv", "");
                 YuelModels.Conv cv = conv(cid);
+                String name = j.optString("name", "YUEL 用户");
                 if (cv == null || (cv.kind == 0 && !from.equals(cv.peerId)))
-                    cid = findOrCreateConv(from, j.optString("name", "YUEL 用户"), 0);
-                insertMessage(cid, from, j.optString("name", "YUEL 用户"), plain,
+                    cid = findOrCreateConv(from, name, 0);
+                insertMessage(cid, from, name, plain,
                         j.optLong("ts", System.currentTimeMillis()), 0, j.optInt("type", 0));
                 touchConv(cid, plain, 1);
+                YuelTransport.get().sendAck(from, j.optString("pid", ""), ip);
+                com.yuel.app.net.YuelNotify.show(c, cid, name, plain);
                 YuelBus.get().post("message");
+                return;
+            }
+            if ("ack".equals(t)) {
+                String pid = j.optString("id", "");
+                if (!pid.isEmpty() && j.optString("to", "").equals(selfId())) {
+                    db.exec("UPDATE messages SET delivered=1 WHERE id=?", pid);
+                    YuelTransport.get().onAckReceived();
+                    YuelBus.get().post("message");
+                }
             }
         } catch (Exception ignored) {}
     }

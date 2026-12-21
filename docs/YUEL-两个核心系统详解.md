@@ -1,4 +1,4 @@
-# YUEL 2.1.0 · 两个核心系统详解
+# YUEL 2.2.0 · 两个核心系统详解
 
 ## 一、YEC/1 自研加密系统（`core/yec`，10 个类）
 
@@ -15,9 +15,12 @@
 | `YecLifecycleContract` | 双击退出 → 回桌面 + `finishAndRemoveTask()` 清栈 |
 | `YecRuntime` | 8 组件串行 init |
 
-**2.0.0 起不再只是演示闭环**：`YuelRepo.sendText()` 用 `YecCrypto.seal(c,"msg",ts,selfId,"broadcast",body)`
-封装后经 UDP 发出；对端 `YuelRepo.onPacket()` 调 `YecCrypto.open(c,"msg","broadcast",from,token)`，
-篡改/重放/跨域一律拒绝，通过后落 SQLite 并广播 `YuelBus` 刷新前台页面。
+**2.2.0 真实跨设备链路**：`YuelRepo.send()` 用 `YecCrypto.sealLan(c,"msg",selfId,"broadcast",body)`
+（协议级共享密钥 `YecKeyVault.lanKey()` + 跨重启单调序号 + 域分离 AAD）封装后经 UDP 发出；
+对端 `YuelRepo.onPacket()` 调 `YecCrypto.openLan(c,"msg","broadcast",from,token)`，
+按 `(域|发送者)` 独立窗口防重放，篡改/重放/跨域一律拒绝；
+通过后落 SQLite、回 ack、发通知并广播 `YuelBus` 刷新前台页面。
+设备本地 Keystore 内容密钥仍用于本地封装与自检，二者职责分离。
 
 ## 二、YU盾 / YUS（`core/yus`，4 个类）
 

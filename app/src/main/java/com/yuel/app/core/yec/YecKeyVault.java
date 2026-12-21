@@ -96,8 +96,18 @@ public final class YecKeyVault {
         }
     }
 
+    /** 局域网协议级共享会话密钥：所有 YUEL 安装一致，仅用于跨设备 msg 域封装。
+     *  设备本地 contentKey 仍由 AndroidKeyStore 保管，用于本地封装与自检，二者职责分离。 */
+    public static byte[] lanKey() {
+        return YecCipher.hkdf("YUEL/2.2.0-LAN-PROTOCOL-IKM".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "yuel-lan-salt-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "yuel-lan-msg-aes256gcm-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                YecCipher.KEY_LEN);
+    }
+
     public static String mode(Context c) { contentKey(c); return mode; }
     public static String status(Context c) {
-        return "YecKeyVault · 主密钥 " + mode(c) + " · 身份 " + identity(c);
+        return "YecKeyVault · 主密钥 " + mode(c) + " · 身份 " + identity(c)
+                + " · 局域网共享密钥 " + (lanKey().length == YecCipher.KEY_LEN ? "就绪" : "异常");
     }
 }

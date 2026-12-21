@@ -52,6 +52,17 @@ public final class Yec {
         n = check(fail, n, "分块对齐完整性", YecIntegrity.kat());
         n = check(fail, n, "Keystore 主密钥锚就绪", YecKeyVault.mode(c).contains("keystore"));
         n = check(fail, n, "内容密钥 32 字节", YecKeyVault.contentKey(c).length == 32);
+        n = check(fail, n, "局域网共享密钥 32 字节", YecKeyVault.lanKey().length == 32);
+        String lan = YecCrypto.sealLan(c, "msg", "yuel-device-a", "broadcast", "lan-kat");
+        n = check(fail, n, "跨设备共享密钥封装/解封", "lan-kat".equals(
+                YecCipher.open("msg", YecKeyVault.lanKey(), "broadcast", "yuel-device-a", lan)));
+        n = check(fail, n, "共享密钥篡改 fail-closed", YecCipher.open("msg", YecKeyVault.lanKey(),
+                "broadcast", "yuel-device-a", lan.substring(0, lan.length() - 4) + "AAAA") == null);
+        long q1 = YecCrypto.nextSeq(c), q2 = YecCrypto.nextSeq(c);
+        n = check(fail, n, "跨重启单调序号", q2 == q1 + 1);
+        YecReplayWindow wa = new YecReplayWindow(), wb = new YecReplayWindow();
+        wa.accept(100);
+        n = check(fail, n, "按对端独立防重放窗口", wb.accept(1) && !wa.accept(100));
         n = check(fail, n, "稳定性护栏 V1", YecStabilityGuard.selfTest());
         n = check(fail, n, "生命周期契约", YecLifecycleContract.selfTest());
         n = check(fail, n, "组件串行注册齐备", YecRuntime.selfTest());
@@ -66,6 +77,7 @@ public final class Yec {
     public static String status() {
         return SIGNATURE + " · 域 " + DOMAINS.length + " 路 · 组件 " + YecRuntime.TOTAL_COMPONENTS
                 + " · 封装 " + YecCrypto.sealed() + " / 解封 " + YecCrypto.opened()
-                + " / 拒绝 " + YecCrypto.rejected();
+                + " / 拒绝 " + YecCrypto.rejected()
+                + " · 局域网 " + YecCrypto.lanSealed() + "/" + YecCrypto.lanOpened();
     }
 }

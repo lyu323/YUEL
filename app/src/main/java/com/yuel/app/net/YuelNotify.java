@@ -1,0 +1,47 @@
+package com.yuel.app.net;
+
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+
+import androidx.core.app.NotificationCompat;
+
+import com.yuel.app.R;
+import com.yuel.app.ui.ChatActivity;
+
+/** 真实消息通知：后台收包也能看到新消息，点击进入对应会话。 */
+public final class YuelNotify {
+    private static final String CH = "yuel_lan_msg";
+    private YuelNotify() {}
+
+    public static void show(Context c, String convId, String name, String text) {
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(CH, "YUEL 局域网消息",
+                        NotificationManager.IMPORTANCE_HIGH);
+                ch.setDescription("收到局域网好友消息时提醒");
+                nm.createNotificationChannel(ch);
+            }
+            Intent i = new Intent(c, ChatActivity.class);
+            i.putExtra("conv", convId);
+            i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getActivity(c, convId.hashCode(), i, flags);
+            String body = text == null ? "" : (text.length() > 60 ? text.substring(0, 60) + "…" : text);
+            NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH)
+                    .setSmallIcon(R.drawable.ic_tab_message)
+                    .setContentTitle(name == null ? "YUEL 新消息" : name)
+                    .setContentText(body)
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setContentIntent(pi);
+            nm.notify(convId.hashCode(), b.build());
+        } catch (Throwable ignored) { /* 未授予通知权限不影响消息落库 */ }
+    }
+}
