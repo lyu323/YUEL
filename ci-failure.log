@@ -24,12 +24,12 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:generateReleaseResources
 > Task :app:createReleaseCompatibleScreenManifests
 > Task :app:extractDeepLinksRelease
-> Task :app:processReleaseMainManifest
 > Task :app:mergeReleaseResources
+> Task :app:processReleaseMainManifest
 > Task :app:processReleaseManifest
 > Task :app:desugarReleaseFileDependencies
-> Task :app:processReleaseManifestForPackage
 > Task :app:mergeReleaseArtProfile
+> Task :app:processReleaseManifestForPackage
 > Task :app:mergeReleaseShaders
 > Task :app:compileReleaseShaders NO-SOURCE
 > Task :app:generateReleaseAssets UP-TO-DATE
@@ -44,15 +44,18 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:mergeReleaseJavaResource
 > Task :app:processReleaseResources
 
-> Task :app:compileReleaseJavaWithJavac FAILED
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/FeatureActivity.java:655: error: unclosed string literal
-                        + "
-                          ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/FeatureActivity.java:656: error: unclosed string literal
-" + cu.getString(0), 12, UiKit.sub(), false));
-^
+> Task :app:compileReleaseJavaWithJavac
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/core/yec/Yec.java:82: error: non-static method ready() cannot be referenced from a static context
+        n = check(fail, n, "后台初始化不阻塞主线程", YecRuntime.ready());
+                                                    ^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/core/yec/YecStabilityGuard.java:66: error: non-static variable backgroundSaved cannot be referenced from a static context
+                + " · 后台异常拦截 " + backgroundSaved + " 次 · 折叠 " + I.clips + " 次";
+                                 ^
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
 2 errors
 
+> Task :app:compileReleaseJavaWithJavac FAILED
 > Task :app:mergeExtDexRelease
 
 FAILURE: Build failed with an exception.
@@ -277,12 +280,14 @@ Warning: SDK processing. This version only understands SDK XML versions up to 3 
 > Task :app:processReleaseResources UP-TO-DATE
 
 > Task :app:compileReleaseJavaWithJavac FAILED
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/FeatureActivity.java:655: error: unclosed string literal
-                        + "
-                          ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/FeatureActivity.java:656: error: unclosed string literal
-" + cu.getString(0), 12, UiKit.sub(), false));
-^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/core/yec/Yec.java:82: error: non-static method ready() cannot be referenced from a static context
+        n = check(fail, n, "后台初始化不阻塞主线程", YecRuntime.ready());
+                                                    ^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/core/yec/YecStabilityGuard.java:66: error: non-static variable backgroundSaved cannot be referenced from a static context
+                + " · 后台异常拦截 " + backgroundSaved + " 次 · 折叠 " + I.clips + " 次";
+                                 ^
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
 2 errors
 
 FAILURE: Build failed with an exception.
@@ -479,6 +484,6 @@ Caused by: org.gradle.api.internal.tasks.compile.CompilationFailedException: Com
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
 
 
-BUILD FAILED in 9s
+BUILD FAILED in 8s
 14 actionable tasks: 1 executed, 13 up-to-date
 ===== selfcheck.log =====
