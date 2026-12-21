@@ -652,8 +652,7 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             while (cu.moveToNext()) {
                 String when = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(cu.getLong(3)));
                 c.addView(UiKit.text(this, when + "  " + cu.getString(1) + "  " + cu.getString(2)
-                        + "
-" + cu.getString(0), 12, UiKit.sub(), false));
+                        + "\n" + cu.getString(0), 12, UiKit.sub(), false));
                 n++;
             }
         } finally { cu.close(); }
