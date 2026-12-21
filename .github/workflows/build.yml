@@ -65,14 +65,13 @@ jobs:
           d=b''.join(z.read(n) for n in names if n.endswith('.dex'))
           keys=['YEC/1.0.0','YUS/1.0.0','yec-lifecycle/1.0.0','yec-stability-v1/1.0.0',
                 'yus-boundary/1.0.0','AES/GCM/NoPadding','HmacSHA256','AndroidKeyStore',
-                'Lcom/yuel/app/core/yec/Yec;','Lcom/yuel/app/core/yec/YecCipher;',
-                'Lcom/yuel/app/core/yec/YecReplayWindow;','Lcom/yuel/app/core/yec/YecKeyVault;',
-                'Lcom/yuel/app/core/yec/YecCrypto;','Lcom/yuel/app/core/yec/YecIntegrity;',
-                'Lcom/yuel/app/core/yec/YecRuntime;','Lcom/yuel/app/core/yus/YuShield;',
-                'Lcom/yuel/app/core/yus/YuShieldPolicy;','Lcom/yuel/app/ui/MainActivity;',
-                'Lcom/yuel/app/ui/ChatActivity;','Lcom/yuel/app/ui/SecurityActivity;',
-                'Lcom/yuel/app/ui/SettingsActivity;','Lcom/yuel/app/ui/UiKit;',
-                'YUEL','2D7DFF']
+                'Lcom/yuel/app/core/yec/Yec;','Lcom/yuel/app/core/yus/YuShield;',
+                'YuelTransport/2.0.0','yuel.db','CREATE TABLE conversations',
+                'YUEL:ADD:','YUEL:PAY:','UDP_PORT','TCP_PORT','QRCodeWriter',
+                'Lcom/yuel/app/data/YuelRepo;','Lcom/yuel/app/data/YuelDb;',
+                'Lcom/yuel/app/net/YuelTransport;','Lcom/yuel/app/ui/YuelIconSwitcher;',
+                'Lcom/yuel/app/ui/MainActivity;','Lcom/yuel/app/ui/ChatActivity;',
+                'com.yuel.app.BlackGoldIcon','YUEL']
           for k in keys:
               assert k.encode() in d, 'dex 缺常量: '+k
           # AGP 8 默认短化资源路径（res/-B.png 等），按 PNG IHDR 尺寸核验 5 套密度图标

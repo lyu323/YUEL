@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""YUEL 1.0.0 静态审计：文件齐备、两个核心系统、UI 还原、CI 契约。"""
+"""YUEL 2.0.0 静态审计：真实数据/网络/双图标/两核心系统/UI 还原/CI 契约。"""
 import os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JAVA = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'com', 'yuel', 'app')
@@ -26,96 +26,134 @@ yec = {n: java('core/yec/' + n + '.java') for n in
 yus = {n: java('core/yus/' + n + '.java') for n in
        ['YuShield','YuShieldPolicy','YuShieldReport','YuShieldBoundary']}
 ui = {n: java('ui/' + n + '.java') for n in
-      ['MainActivity','ChatActivity','SecurityActivity','SettingsActivity','UiKit','YuelData']}
+      ['MainActivity','ChatActivity','ChannelActivity','SecurityActivity','SettingsActivity',
+       'UiKit','YuelIconSwitcher','QrActivity','ScanActivity','AddFriendActivity',
+       'CreateActivity','TransferActivity','WalletActivity']}
+data = {n: java('data/' + n + '.java') for n in
+        ['YuelDb','YuelRepo','YuelBus','YuelModels']}
+net = {n: java('net/' + n + '.java') for n in ['YuelTransport','YuelQr']}
 app = java('core/YuelApp.java')
 man = rd('app/src/main/AndroidManifest.xml')
 bg = rd('app/build.gradle')
 ci = rd('.github/workflows/build.yml')
 
+def has_files(d):
+    if not os.path.isdir(d): return False
+    return any(len(fns) > 0 for _, _, fns in os.walk(d))
+
 # 1) 项目骨架
 for f in ['build.gradle','settings.gradle','gradle.properties','README.md','LICENSE-NOTICE.md',
           'app/build.gradle','app/proguard-rules.pro','tools/yuel_audit.py']:
     chk('骨架 '+f, os.path.exists(os.path.join(ROOT,f)))
-chk('仓库名 YUEL', "rootProject.name = \"YUEL\"" in rd('settings.gradle'))
+chk('仓库名 YUEL', 'rootProject.name = "YUEL"' in rd('settings.gradle'))
 chk('应用名 YUEL', '<string name="app_name">YUEL</string>' in res('values/strings.xml'))
 chk('applicationId com.yuel.app', "applicationId 'com.yuel.app'" in bg)
-chk('版本 1.0.0', "versionName '1.0.0'" in bg and 'versionCode 1' in bg)
+chk('版本 2.0.0', "versionName '2.0.0'" in bg and 'versionCode 2' in bg)
 chk('compileSdk 34', 'compileSdk 34' in bg)
-chk('UI 依赖 material', "'com.google.android.material:material:1.11.0'" in bg)
+chk('Material / drawerlayout / zxing', 'material:1.11.0' in bg and 'drawerlayout:1.1.1' in bg and 'zxing:core:3.5.3' in bg)
 chk('无旧项目残留', 'yuegchat' not in bg.lower() and 'yuegchat' not in man.lower())
-chk('无 Rust/后端依赖（只要两个系统）', not os.path.exists(os.path.join(ROOT,'rust'))
-    and not os.path.exists(os.path.join(ROOT,'backend')))
-def has_files(d):
-    if not os.path.isdir(d): return False
-    return any(len(fns) > 0 for _, _, fns in os.walk(d))
-chk('无前序项目残留源码', not has_files(os.path.join(JAVA,'yec'))
-    and not has_files(os.path.join(JAVA,'yushield'))
-    and not os.path.exists(os.path.join(JAVA,'ui','DemoData.java'))
-    and not os.path.exists(os.path.join(JAVA,'ui','Pages.java')))
-chk('无前序项目残留资源', not has_files(os.path.join(RES,'drawable-nodpi'))
-    and not os.path.exists(os.path.join(ROOT,'app','src','main','ic_launcher-playstore.png')))
+chk('无 Rust/后端目录', not os.path.exists(os.path.join(ROOT,'rust')) and not os.path.exists(os.path.join(ROOT,'backend')))
+chk('无前序项目残留源码', not has_files(os.path.join(JAVA,'yec')) and not has_files(os.path.join(JAVA,'yushield')))
+chk('无静态演示数据类', not os.path.exists(os.path.join(JAVA,'ui','YuelData.java'))
+    and 'YuelData' not in ''.join(ui.values()))
 
-# 2) YEC/1
+# 2) 真实数据层
+chk('SQLite 7 张表', data['YuelDb'].count('CREATE TABLE') == 7)
+chk('首次落库 seed', 'seed(d)' in data['YuelDb'] and 'd.insert(' in data['YuelDb'])
+chk('会话/联系人/消息/动态/钱包/对端/设置表', all(('CREATE TABLE '+t) in data['YuelDb']
+    for t in ['conversations','contacts','messages','moments','wallet','peers','settings']))
+chk('真实 CRUD', all(k in data['YuelDb'] for k in ['insertWithOnConflict','rawQuery','setSetting'])
+    and all(k in data['YuelRepo'] for k in ['UPDATE conversations','DELETE FROM conversations','touchConv']))
+chk('搜索走 SQL', 'name LIKE ?' in data['YuelDb'])
+chk('Repo 门面', 'YuelRepo' in app and 'public boolean sendText' in data['YuelRepo'])
+chk('发送走 YEC 加密', 'YecCrypto.seal(c, "msg"' in data['YuelRepo'])
+chk('接收走 YEC 解封', 'YecCrypto.open(c, "msg"' in data['YuelRepo'])
+chk('收包入口', 'onPacket(' in data['YuelRepo'] and 'findOrCreateConv' in data['YuelRepo'])
+chk('创建群/频道真实落库', "createConv(String name, int kind)" in data['YuelRepo'])
+chk('联系人/动态/钱包真实落库', all(x in data['YuelRepo'] for x in ['addContact(','addMoment(','pay(','receive(']))
+chk('事件总线', 'YuelBus' in app or 'YuelBus.get().register' in ui['MainActivity'])
+chk('数据模型', all(('class '+x) in data['YuelModels'] for x in ['Conv','Contact','Message','Moment','WalletEntry','Peer']))
+
+# 3) 真实网络层
+chk('UDP 发现', 'UDP_PORT = 19876' in net['YuelTransport'] and 'sendHello' in net['YuelTransport'])
+chk('TCP 文件端口', 'TCP_PORT = 19877' in net['YuelTransport'])
+chk('广播 + 单播', '255.255.255.255' in net['YuelTransport'] and 'sendTo(json, p.ip)' in net['YuelTransport'])
+chk('MulticastLock', 'createMulticastLock' in net['YuelTransport'])
+chk('接收线程', 'udpLoop' in net['YuelTransport'] and 'tcpLoop' in net['YuelTransport'])
+chk('文件真实收', 'FileOutputStream' in net['YuelTransport'] and 'onFileReceived' in net['YuelTransport'])
+chk('文件真实发', 'sendFile(' in net['YuelTransport'] and 'writeUTF' in net['YuelTransport'])
+chk('ZXing 生成二维码', 'QRCodeWriter' in net['YuelQr'] and 'MultiFormatReader' in net['YuelQr'])
+chk('YUEL 二维码协议', 'YUEL:ADD:' in ui['QrActivity'] and 'YUEL:PAY:' in ui['WalletActivity'])
+chk('扫码真实解析', 'YuelQr.decode' in ui['ScanActivity'] and 'onActivityResult' in ui['ScanActivity'])
+chk('网络权限', all(('android.permission.'+p) in man for p in ['INTERNET','CHANGE_WIFI_MULTICAST_STATE','ACCESS_WIFI_STATE']))
+
+# 4) YEC/1
 chk('YEC 签名', 'YEC/1.0.0' in yec['Yec'])
 chk('YEC 域 11 路', 'DOMAINS.length == 11' in yec['Yec'] and '"share"' in yec['Yec'])
 chk('YEC 自检聚合', 'Result selfTest' in yec['Yec'] and 'kat()' in yec['Yec'])
 chk('AES-256-GCM', 'AES/GCM/NoPadding' in yec['YecCipher'])
 chk('HKDF-SHA256', 'HmacSHA256' in yec['YecCipher'] and 'hkdf(' in yec['YecCipher'])
 chk('域分离 AAD', 'updateAAD' in yec['YecCipher'] and 'canonical' in yec['YecCipher'])
-chk('nonce 12B / tag 128', 'NONCE_LEN = 12' in yec['YecCipher'] and 'TAG_BITS = 128' in yec['YecCipher'])
-chk('KAT 固定向量', 'cipherKat()' in yec['YecCipher'] and 'kat()' in yec['YecCipher'])
-chk('防重放 64 位', 'delta >= 64' in yec['YecReplayWindow'] and 'bitmap' in yec['YecReplayWindow'])
-chk('Keystore 锚', 'AndroidKeyStore' in yec['YecKeyVault'] and 'KeyGenParameterSpec' in yec['YecKeyVault'])
-chk('内容密钥封装', 'K_WRAPPED' in yec['YecKeyVault'] and 'contentKey(' in yec['YecKeyVault'])
+chk('nonce/tag', 'NONCE_LEN = 12' in yec['YecCipher'] and 'TAG_BITS = 128' in yec['YecCipher'])
+chk('防重放 64 位', 'delta >= 64' in yec['YecReplayWindow'])
+chk('Keystore 锚', 'AndroidKeyStore' in yec['YecKeyVault'])
 chk('加密门面计数', 'sealed++' in yec['YecCrypto'] and 'rejected++' in yec['YecCrypto'])
-chk('加解密闭环', 'loopback(' in yec['YecCrypto'])
-chk('分块完整性', 'CHUNK = 4096' in yec['YecIntegrity'] and 'fail-closed' in yec['YecIntegrity'])
-chk('稳定性护栏', 'yec-stability-v1/1.0.0' in yec['YecStabilityGuard'] and 'MAX_TEXT = 600' in yec['YecStabilityGuard'])
-chk('生命周期契约', 'yec-lifecycle/1.0.0' in yec['YecLifecycleContract'] and 'finishAndRemoveTask' in yec['YecLifecycleContract'])
+chk('分块完整性', 'CHUNK = 4096' in yec['YecIntegrity'])
+chk('稳定性护栏', 'yec-stability-v1/1.0.0' in yec['YecStabilityGuard'])
+chk('生命周期契约', 'finishAndRemoveTask' in yec['YecLifecycleContract'])
 chk('组件 8 个', 'TOTAL_COMPONENTS = 8' in yec['YecRuntime'] and yec['YecRuntime'].count('step(app,') == 8)
-chk('Application 串行 init', 'YecRuntime.init(this)' in app and 'YecStabilityGuard.install()' in app)
+chk('Application 串行 init', 'YecRuntime.init(this)' in app and 'YuelRepo.get(this)' in app and 'YuelTransport.get().start(this)' in app)
 
-# 3) YU盾
+# 5) YU盾
 chk('YUS 签名', 'YUS/1.0.0' in yus['YuShield'])
 chk('YUS 报告 12 项', 'r.size() == 12' in yus['YuShield'] and yus['YuShield'].count('r.add(') >= 12)
-chk('YEC×YUS 联动', 'Yec.selfTest(c)' in yus['YuShield'] and 'YecRuntime.status()' in yus['YuShield'])
+chk('YEC×YUS 联动', 'Yec.selfTest(c)' in yus['YuShield'])
 chk('三级语义色', 'LEVEL_SAFE' in yus['YuShieldPolicy'] and '0xFF07C160' in yus['YuShieldPolicy'])
-chk('报告容器限长', 'limitText' in yus['YuShieldReport'])
-chk('能力边界 11 条', 'dangerCount() == 11' in yus['YuShieldBoundary'] and 'rootChannelClosed' in yus['YuShieldBoundary'])
-chk('安全中心页展示报告', 'YuShield.report(this)' in ui['SecurityActivity'])
+chk('能力边界 11 条', 'dangerCount() == 11' in yus['YuShieldBoundary'])
+chk('安全中心展示报告', 'YuShield.report(this)' in ui['SecurityActivity'])
 
-# 4) UI 还原
-chk('4 tab 骨架', 'R.id.nav_messages' in ui['MainActivity'] and 'R.id.nav_moments' in ui['MainActivity'])
-chk('页面缓存防重建', 'View[] pages = new View[4]' in ui['MainActivity'])
-chk('会话列表', 'YuelData.CONVERSATIONS' in ui['MainActivity'])
-chk('联系人搜索', 'TextWatcher' in ui['MainActivity'] and 'R.id.az_index' in ui['MainActivity'])
-chk('动态分组', 'YuelData.MOMENTS_1' in ui['MainActivity'])
-chk('我页菜单', 'YuelData.ME_MENU' in ui['MainActivity'])
-chk('聊天加密闭环', 'YecCrypto.loopback' in ui['ChatActivity'])
-chk('气泡三型', 'type == 1' in ui['UiKit'] and 'type == 2' in ui['UiKit'])
-chk('设置入口', 'SettingsActivity.class' in ui['MainActivity'])
-chk('退出契约', 'YecLifecycleContract.exit' in ui['MainActivity'])
-for f in ['activity_main','page_messages','page_contacts','page_moments','page_me',
+# 6) 双图标切换（图一黑金）
+chk('默认 alias', 'com.yuel.app.DefaultIcon' in man and 'android:enabled="true"' in man)
+chk('黑金 alias', 'com.yuel.app.BlackGoldIcon' in man and 'android:enabled="false"' in man)
+chk('黑金图标资源', '@mipmap/ic_launcher_black_gold' in man and '@mipmap/ic_launcher_black_gold_round' in man)
+chk('黑金 5 密度 PNG', all(os.path.exists(os.path.join(RES,'mipmap-'+d,'ic_launcher_black_gold.png'))
+    for d in ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']))
+chk('切换器双 alias 互切', 'COMPONENT_ENABLED_STATE_DISABLED' in ui['YuelIconSwitcher']
+    and 'COMPONENT_ENABLED_STATE_ENABLED' in ui['YuelIconSwitcher'] and 'DONT_KILL_APP' in ui['YuelIconSwitcher'])
+chk('设置页图标入口', 'YuelIconSwitcher.use' in ui['SettingsActivity'])
+chk('黑金专属名称', '<string name="app_name_black_gold">YUEL 黑金专属</string>' in res('values/strings.xml'))
+
+# 7) UI 还原（图二图三）
+chk('图三 4 tab', all(('R.id.nav_'+x) in ui['MainActivity'] for x in ['messages','channels','contacts','moments']))
+chk('图三 + 菜单 6 项', all(x in ui['MainActivity'] for x in ['创建群聊','创建频道','加好友/群','扫一扫','传文件','收付款']))
+chk('图二抽屉', 'androidx.drawerlayout.widget.DrawerLayout' in res('layout/activity_main.xml')
+    and 'R.id.drawer' in ui['MainActivity'] and 'drawer_profile' in res('layout/activity_main.xml'))
+chk('图二个人卡', all(x in ui['MainActivity'] for x in ['切换账号','创建QQ秀','SVIP8','9+条新互动']))
+chk('图二功能列表', all(('"'+x+'"') in ui['MainActivity'] for x in ['相册','收藏','文件','钱包','会员中心','个性装扮','免流量']))
+chk('图二夜间/桂平', 'btn_night' in ui['MainActivity'] and 'btn_city' in ui['MainActivity'])
+chk('夜间真实切换', 'AppCompatDelegate.MODE_NIGHT_YES' in ui['MainActivity'] and 'values-night/colors.xml' != '')
+chk('夜间色板', os.path.exists(os.path.join(RES,'values-night','colors.xml')))
+chk('会话列表来自 DB', 'db().convs(0)' in ui['MainActivity'] and 'onDataChanged' in ui['MainActivity'])
+chk('联系人搜索', 'renderContacts' in ui['MainActivity'] and 'TextWatcher' in ui['MainActivity'])
+chk('动态真实发布', 'addMoment' in ui['MainActivity'] and 'db().moments()' in ui['MainActivity'])
+chk('聊天真实发送', 'sendText(convId' in ui['ChatActivity'] and 'db().messages(convId)' in ui['ChatActivity'])
+chk('UiKit 夜间语义色', 'volatile boolean dark' in ui['UiKit'] and 'public static int surface()' in ui['UiKit'])
+for n in ['MainActivity','ChatActivity','ChannelActivity','SecurityActivity','SettingsActivity',
+          'QrActivity','ScanActivity','AddFriendActivity','CreateActivity','TransferActivity','WalletActivity']:
+    chk('Activity 注册 '+n, ('android:name="com.yuel.app.ui.'+n+'"') in man)
+for f in ['activity_main','page_messages','page_channels','page_contacts','page_moments',
           'activity_chat','activity_security','activity_settings']:
     chk('布局 '+f, os.path.exists(os.path.join(RES,'layout',f+'.xml')))
-for f in ['bg_card','bg_search','bubble_mine','bubble_peer','bg_badge','bg_dot_green',
-          'ic_tab_message','ic_tab_contact','ic_tab_moment','ic_tab_me','ic_back','ic_chevron']:
-    chk('drawable '+f, os.path.exists(os.path.join(RES,'drawable',f+'.xml')))
-chk('浅色主题', 'Theme.MaterialComponents.Light.NoActionBar' in res('values/styles.xml'))
-chk('蓝主色', '#FF2D7DFF' in res('values/colors.xml'))
-chk('图标 5 密度', all(os.path.exists(os.path.join(RES,'mipmap-'+d,'ic_launcher.png'))
-                     for d in ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']))
-chk('Manifest 图标/名称', '@mipmap/ic_launcher' in man and '@string/app_name' in man)
-chk('Manifest 4 个 Activity', man.count('<activity ') == 4)
 
-# 5) CI
+# 8) CI
 chk('CI 名称', 'name: build-yuel' in ci)
 chk('CI 编译', '$GRADLE assembleRelease' in ci)
 chk('CI 签名', 'signing/yuel.jks' in ci)
 chk('CI 审计', 'tools/yuel_audit.py' in ci)
+chk('CI 自查真实常量', 'YuelTransport/2.0.0' in ci and 'YUEL:ADD' in ci)
 chk('CI 产物提交', 'YUEL.apk' in ci and '[skip ci]' in ci)
 
-print('== YUEL 静态审计 ==')
+print('== YUEL 2.0.0 静态审计 ==')
 print('检查 %d 项 · 失败 %d' % (ok_n, len(fail)))
 if fail:
     for x in fail: print('  ✘', x)

@@ -30,7 +30,9 @@ public final class SecurityActivity extends AppCompatActivity {
         list.addView(UiKit.reportCard(this, "YUEL 安全中心",
                 "YEC/1 自研加密系统 × YU盾\n" + YecRuntime.status()
                         + "\n自检结论：" + res.brief()
-                        + "\n" + YecStabilityGuard.status(),
+                        + "\n" + YecStabilityGuard.status()
+                        + "\n" + com.yuel.app.net.YuelTransport.get().status()
+                        + "\n数据源：SQLite 7 表 · 事件 " + com.yuel.app.data.YuelBus.get().events(),
                 res.allPass() ? YuShieldPolicy.levelColor(YuShieldPolicy.LEVEL_SAFE)
                         : YuShieldPolicy.levelColor(YuShieldPolicy.LEVEL_NOTICE)));
         YuShieldReport r = YuShield.report(this);

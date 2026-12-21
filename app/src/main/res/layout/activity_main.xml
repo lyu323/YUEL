@@ -1,14 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="@color/bg">
-    <FrameLayout android:id="@+id/content" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1"/>
-    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider"/>
-    <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottom_nav" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:background="@color/surface"
-        app:menu="@menu/bottom_nav" app:itemIconTint="@color/nav_tint"
-        app:itemTextColor="@color/nav_tint" app:labelVisibilityMode="labeled"
-        app:elevation="0dp"/>
-</LinearLayout>
+<!-- 图二侧滑个人抽屉 + 图三主界面骨架 -->
+<androidx.drawerlayout.widget.DrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/drawer" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical">
+        <!-- 图三顶部：头像 / 昵称 / 在线-WiFi / 加号 -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="56dp"
+            android:background="@color/surface" android:orientation="horizontal"
+            android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="14dp">
+            <FrameLayout android:id="@+id/btn_avatar" android:layout_width="36dp" android:layout_height="36dp">
+                <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_avatar_0"/>
+                <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+                    android:text="Y" android:textColor="#FFFFFFFF" android:textSize="18sp" android:textStyle="bold"/>
+            </FrameLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:orientation="vertical" android:layout_marginStart="10dp">
+                <TextView android:id="@+id/head_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="@color/text" android:textSize="17sp" android:textStyle="bold" android:text="YUEL"/>
+                <TextView android:id="@+id/head_state" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="@color/green" android:textSize="11sp" android:text="在线 - WiFi"/>
+            </LinearLayout>
+            <ImageView android:id="@+id/btn_plus" android:layout_width="28dp" android:layout_height="28dp"
+                android:src="@drawable/ic_add" android:contentDescription="添加"/>
+        </LinearLayout>
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider"/>
+        <FrameLayout android:id="@+id/content" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1"/>
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider"/>
+        <com.google.android.material.bottomnavigation.BottomNavigationView
+            android:id="@+id/bottom_nav" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:background="@color/surface" app:menu="@menu/bottom_nav"
+            app:itemIconTint="@color/nav_tint" app:itemTextColor="@color/nav_tint"
+            app:labelVisibilityMode="labeled" app:elevation="0dp"/>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/drawer_panel" android:layout_width="310dp" android:layout_height="match_parent"
+        android:layout_gravity="start" android:orientation="vertical" android:background="@drawable/bg_drawer_gradient"
+        android:paddingTop="12dp" android:paddingBottom="12dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:paddingLeft="14dp" android:paddingRight="14dp">
+            <TextView android:id="@+id/btn_status" android:layout_width="0dp" android:layout_height="34dp" android:layout_weight="1"
+                android:background="@drawable/bg_pill" android:gravity="center" android:text="😊+ 状态"
+                android:textColor="@color/text" android:textSize="13sp"/>
+            <TextView android:id="@+id/btn_close_drawer" android:layout_width="38dp" android:layout_height="38dp"
+                android:layout_marginStart="10dp" android:gravity="center" android:text="✕"
+                android:textColor="@color/text" android:textSize="20sp"/>
+        </LinearLayout>
+        <FrameLayout android:id="@+id/drawer_profile" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="12dp"/>
+        <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:scrollbars="none" android:layout_marginTop="12dp">
+            <LinearLayout android:id="@+id/drawer_menu" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical"
+                android:paddingLeft="12dp" android:paddingRight="12dp"/>
+        </ScrollView>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:paddingTop="10dp" android:paddingLeft="18dp" android:paddingRight="18dp">
+            <TextView android:id="@+id/btn_night" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="🌙 夜间" android:textColor="@color/text" android:textSize="14sp"/>
+            <TextView android:id="@+id/btn_city" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:gravity="end" android:text="☀ 桂平"
+                android:textColor="@color/text" android:textSize="14sp"/>
+        </LinearLayout>
+    </LinearLayout>
+</androidx.drawerlayout.widget.DrawerLayout>

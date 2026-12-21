@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- YUEL 2.0.0 夜间模式语义色（图二「夜间」按钮真实切换） -->
+<resources>
+    <color name="brand">#FF5B9BFF</color>
+    <color name="brand_dark">#FF2D7DFF</color>
+    <color name="brand_soft">#FF1B2940</color>
+    <color name="green">#FF07C160</color>
+    <color name="red_dot">#FFFA5151</color>
+    <color name="bg">#FF10141C</color>
+    <color name="surface">#FF1A2130</color>
+    <color name="surface_2">#FF222B3C</color>
+    <color name="text">#FFE9EDF5</color>
+    <color name="text_sub">#FF8A93A5</color>
+    <color name="divider">#FF2A3345</color>
+    <color name="bubble_mine">#FF2D7DFF</color>
+    <color name="bubble_peer">#FF222B3C</color>
+    <color name="icon_bg">#FF26334A</color>
+    <color name="status_bar">#FF10141C</color>
+</resources>

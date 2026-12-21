@@ -1,30 +1,48 @@
 package com.yuel.app.ui;
 
+import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.view.GravityCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.navigation.NavigationBarView;
 import com.yuel.app.R;
 import com.yuel.app.core.yec.YecLifecycleContract;
+import com.yuel.app.data.YuelBus;
+import com.yuel.app.data.YuelDb;
+import com.yuel.app.data.YuelModels;
+import com.yuel.app.data.YuelRepo;
+import com.yuel.app.net.YuelTransport;
 
-/** YUEL 主框架：单 Activity + 4 tab 页面（消息 / 联系人 / 动态 / 我），按设计图重制。 */
-public final class MainActivity extends AppCompatActivity {
-    private final View[] pages = new View[4];
+import java.util.List;
+
+/** YUEL 2.0.0 主框架：图二侧滑抽屉 + 图三 4 tab/加号菜单，全部绑定真实 DB 与网络。 */
+public final class MainActivity extends AppCompatActivity implements YuelBus.Listener {
+    private View[] pages = new View[4];
     private FrameLayout content;
+    private DrawerLayout drawer;
     private BottomNavigationView nav;
+    private int current = 0;
     private long lastBack = 0;
 
     @Override protected void onCreate(Bundle b) {
@@ -32,17 +50,58 @@ public final class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
         YecLifecycleContract.onEnter(this);
         content = findViewById(R.id.content);
+        drawer = findViewById(R.id.drawer);
         nav = findViewById(R.id.bottom_nav);
         nav.setOnItemSelectedListener(new NavigationBarView.OnItemSelectedListener() {
             @Override public boolean onNavigationItemSelected(MenuItem item) {
                 int id = item.getItemId();
-                int i = id == R.id.nav_messages ? 0 : id == R.id.nav_contacts ? 1
-                        : id == R.id.nav_moments ? 2 : 3;
-                show(i);
+                current = id == R.id.nav_messages ? 0 : id == R.id.nav_channels ? 1
+                        : id == R.id.nav_contacts ? 2 : id == R.id.nav_moments ? 3 : 0;
+                show(current);
                 return true;
             }
         });
+        findViewById(R.id.btn_avatar).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { drawer.openDrawer(GravityCompat.START); }
+        });
+        findViewById(R.id.btn_plus).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { plusMenu(v); }
+        });
+        findViewById(R.id.btn_close_drawer).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { drawer.closeDrawer(GravityCompat.START); }
+        });
+        findViewById(R.id.btn_status).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toast("状态：在线，可收发局域网消息"); }
+        });
+        buildDrawer();
+        updateHeader();
         show(0);
+        YuelBus.get().register(this);
+    }
+
+    @Override protected void onDestroy() {
+        YuelBus.get().unregister(this);
+        super.onDestroy();
+    }
+
+    @Override public void onDataChanged(String reason) {
+        pages = new View[4];
+        updateHeader();
+        if ("night".equals(reason)) { recreate(); return; }
+        show(current);
+    }
+
+    private void updateHeader() {
+        YuelRepo r = YuelRepo.get(this);
+        ((TextView) findViewById(R.id.head_name)).setText(r.selfName());
+        String state = "离线";
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo ni = cm.getActiveNetworkInfo();
+            if (ni != null && ni.isConnected())
+                state = ni.getType() == ConnectivityManager.TYPE_WIFI ? "在线 - WiFi" : "在线 - 移动网络";
+        } catch (Throwable ignored) {}
+        ((TextView) findViewById(R.id.head_state)).setText(state);
     }
 
     private void show(int i) {
@@ -55,47 +114,69 @@ public final class MainActivity extends AppCompatActivity {
 
     private View build(int i) {
         switch (i) {
-            case 1: return buildContacts();
-            case 2: return buildMoments();
-            case 3: return buildMe();
+            case 1: return buildChannels();
+            case 2: return buildContacts();
+            case 3: return buildMoments();
             default: return buildMessages();
         }
     }
 
-    private void header(View v, String title, boolean search, boolean add) {
-        ((TextView) v.findViewById(R.id.page_title)).setText(title);
-        ImageView s = v.findViewById(R.id.btn_search), a = v.findViewById(R.id.btn_add);
-        if (!search) s.setVisibility(View.GONE);
-        if (!add) a.setVisibility(View.GONE);
-        s.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { toast("搜索"); }
-        });
-        a.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { toast("发起会话 / 添加好友"); }
-        });
-    }
-
-    private void openChat(String peer) {
+    private void openChat(String convId) {
         Intent i = new Intent(this, ChatActivity.class);
-        i.putExtra("peer", peer);
+        i.putExtra("conv", convId);
         startActivity(i);
     }
 
     private View buildMessages() {
         View v = getLayoutInflater().inflate(R.layout.page_messages, content, false);
-        header(v, "消息", true, true);
         LinearLayout list = v.findViewById(R.id.list);
-        String[][] d = YuelData.CONVERSATIONS;
-        for (int i = 0; i < d.length; i++) {
-            final String name = d[i][0];
-            LinearLayout row = UiKit.conversationRow(this, name, d[i][1], d[i][2],
-                    Integer.parseInt(d[i][3]), Integer.parseInt(d[i][4]),
-                    Integer.parseInt(d[i][5]), i % 3 == 0,
-                    new View.OnClickListener() {
-                        @Override public void onClick(View x) { openChat(name); }
-                    });
-            list.addView(row);
-            if (i < d.length - 1) list.addView(UiKit.divider(this));
+        List<YuelModels.Conv> cs = YuelRepo.get(this).db().convs(0);
+        fillConvs(list, cs);
+        EditText s = v.findViewById(R.id.search);
+        s.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence x, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable e) {
+                String q = e.toString().trim();
+                list.removeAllViews();
+                java.util.List<YuelModels.Conv> all = YuelRepo.get(MainActivity.this).db().convs(0);
+                java.util.List<YuelModels.Conv> r = new java.util.ArrayList<>();
+                for (YuelModels.Conv x : all)
+                    if (q.isEmpty() || x.name.contains(q) || (x.summary != null && x.summary.contains(q))) r.add(x);
+                fillConvs(list, r);
+            }
+        });
+        return v;
+    }
+
+    private void fillConvs(LinearLayout list, List<YuelModels.Conv> cs) {
+        for (int i = 0; i < cs.size(); i++) {
+            final YuelModels.Conv x = cs.get(i);
+            list.addView(UiKit.conversationRow(this, x, new View.OnClickListener() {
+                @Override public void onClick(View v) { openChat(x.id); }
+            }));
+            if (i < cs.size() - 1) list.addView(UiKit.divider(this));
+        }
+        if (cs.isEmpty()) {
+            TextView t = UiKit.text(this, "还没有会话，点右上角 + 创建", 13, UiKit.sub(), false);
+            t.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 24), 0, 0); list.addView(t);
+        }
+        list.addView(UiKit.gap(this, 16));
+    }
+
+    private View buildChannels() {
+        View v = getLayoutInflater().inflate(R.layout.page_channels, content, false);
+        LinearLayout list = v.findViewById(R.id.list);
+        List<YuelModels.Conv> cs = YuelRepo.get(this).db().convs(2);
+        for (int i = 0; i < cs.size(); i++) {
+            final YuelModels.Conv x = cs.get(i);
+            list.addView(UiKit.conversationRow(this, x, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    Intent it = new Intent(MainActivity.this, ChannelActivity.class);
+                    it.putExtra("conv", x.id); startActivity(it);
+                }
+            }));
+            if (i < cs.size() - 1) list.addView(UiKit.divider(this));
         }
         list.addView(UiKit.gap(this, 16));
         return v;
@@ -103,91 +184,216 @@ public final class MainActivity extends AppCompatActivity {
 
     private View buildContacts() {
         View v = getLayoutInflater().inflate(R.layout.page_contacts, content, false);
-        header(v, "联系人", true, false);
-        LinearLayout list = v.findViewById(R.id.list);
-        String[][] d = YuelData.CONTACTS;
-        for (int i = 0; i < d.length; i++) {
-            final String name = d[i][0];
-            LinearLayout row = UiKit.conversationRow(this, name, "点击开始聊天", "",
-                    Integer.parseInt(d[i][1]), Integer.parseInt(d[i][2]), 0, true,
-                    new View.OnClickListener() {
-                        @Override public void onClick(View x) { openChat(name); }
-                    });
-            row.setTag(name);
-            list.addView(row);
-            if (i < d.length - 1) list.addView(UiKit.divider(this));
-        }
+        final LinearLayout list = v.findViewById(R.id.list);
+        EditText search = v.findViewById(R.id.search);
         LinearLayout az = v.findViewById(R.id.az_index);
-        for (String s : YuelData.AZ) {
+        final Runnable[] refill = new Runnable[1];
+        refill[0] = new Runnable() {
+            @Override public void run() {
+                String q = ((EditText) findViewById(R.id.search) == null ? "" : "");
+                renderContacts(list, "");
+            }
+        };
+        renderContacts(list, "");
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence x, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable e) { renderContacts(list, e.toString().trim()); }
+        });
+        String[] azs = {"A","B","C","D","I","L","Q","T","W","Z"};
+        for (String s : azs) {
             final String letter = s;
-            TextView t = UiKit.text(this, s, 11, UiKit.SUB, true);
+            TextView t = UiKit.text(this, s, 11, UiKit.sub(), true);
             t.setPadding(UiKit.dp(this, 4), UiKit.dp(this, 2), UiKit.dp(this, 4), UiKit.dp(this, 2));
             t.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View x) { toast("定位 " + letter); }
             });
             az.addView(t);
         }
-        EditText search = v.findViewById(R.id.search);
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable e) {
-                String q = e.toString().trim();
-                int n = list.getChildCount();
-                for (int i = 0; i < n; i++) {
-                    View child = list.getChildAt(i);
-                    Object tag = child.getTag();
-                    if (tag == null) continue;
-                    child.setVisibility(q.isEmpty() || tag.toString().contains(q)
-                            ? View.VISIBLE : View.GONE);
-                }
-            }
-        });
         return v;
+    }
+
+    private void renderContacts(LinearLayout list, String q) {
+        list.removeAllViews();
+        List<YuelModels.Contact> cs = YuelRepo.get(this).db().contacts(q);
+        for (int i = 0; i < cs.size(); i++) {
+            final YuelModels.Contact x = cs.get(i);
+            list.addView(UiKit.conversationRow(this, x.name, x.online == 1 ? "在线" : "离线", x.letter,
+                    x.avatar, x.online, 0, true, new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            String cid = YuelRepo.get(MainActivity.this).findOrCreateConv(x.id, x.name, 0);
+                            openChat(cid);
+                        }
+                    }));
+            if (i < cs.size() - 1) list.addView(UiKit.divider(this));
+        }
     }
 
     private View buildMoments() {
         View v = getLayoutInflater().inflate(R.layout.page_moments, content, false);
-        header(v, "动态", true, false);
-        fillGroup(v.findViewById(R.id.group1), YuelData.MOMENTS_1);
-        fillGroup(v.findViewById(R.id.group2), YuelData.MOMENTS_2);
+        fillGroup(v.findViewById(R.id.group1), new String[][]{{"🌈","朋友圈"},{"📹","视频号"},{"📷","扫一扫"},{"👀","看一看"}});
+        fillGroup(v.findViewById(R.id.group2), new String[][]{{"🎮","游戏中心"}});
+        LinearLayout ml = v.findViewById(R.id.moment_list);
+        for (final YuelModels.Moment m : YuelRepo.get(this).db().moments()) {
+            LinearLayout c = UiKit.card(this);
+            c.addView(UiKit.text(this, m.author, 14, UiKit.brand(), true));
+            TextView t = UiKit.text(this, m.text, 15, UiKit.text(), false);
+            t.setPadding(0, UiKit.dp(this, 6), 0, UiKit.dp(this, 6)); c.addView(t);
+            final TextView like = UiKit.text(this, "👍 " + m.likes + "  ·  点赞", 12, UiKit.sub(), false);
+            like.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View x) { YuelRepo.get(MainActivity.this).likeMoment(m.id); }
+            });
+            c.addView(like); ml.addView(c);
+        }
+        v.findViewById(R.id.btn_publish).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { publishMoment(); }
+        });
         return v;
+    }
+
+    private void publishMoment() {
+        final EditText e = new EditText(this);
+        e.setHint("说点什么…"); e.setTextColor(UiKit.text());
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("发布动态（真实落库）").setView(e)
+                .setPositiveButton("发布", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        YuelRepo.get(MainActivity.this).addMoment(e.getText().toString());
+                    }
+                }).setNegativeButton("取消", null).show();
     }
 
     private void fillGroup(LinearLayout g, String[][] d) {
         for (int i = 0; i < d.length; i++) {
             final String name = d[i][1];
-            g.addView(UiKit.iconRow(this, d[i][0], name, 36,
-                    new View.OnClickListener() {
-                        @Override public void onClick(View x) { toast("打开 " + name); }
-                    }));
+            g.addView(UiKit.iconRow(this, d[i][0], name, 36, new View.OnClickListener() {
+                @Override public void onClick(View x) {
+                    if ("扫一扫".equals(name)) startActivity(new Intent(MainActivity.this, ScanActivity.class));
+                    else toast("打开 " + name);
+                }
+            }));
             if (i < d.length - 1) g.addView(UiKit.divider(this));
         }
     }
 
-    private View buildMe() {
-        View v = getLayoutInflater().inflate(R.layout.page_me, content, false);
-        header(v, "我", false, false);
-        LinearList(v);
-        v.findViewById(R.id.btn_qr).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { toast("我的 YUEL 二维码"); }
-        });
-        return v;
+    /** 图三「+」弹出菜单，6 项全部接真实功能 */
+    private void plusMenu(View anchor) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(UiKit.round(UiKit.surface(), 14));
+        box.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 8), UiKit.dp(this, 8), UiKit.dp(this, 8));
+        String[][] items = {
+            {"⊕", "创建群聊"}, {"#", "创建频道"}, {"👤", "加好友/群"},
+            {"▣", "扫一扫"}, {"📤", "传文件"}, {"¥", "收付款"},
+        };
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            LinearLayout row = UiKit.iconRow(this, items[i][0], items[i][1], 34, new View.OnClickListener() {
+                @Override public void onClick(View v) { onPlus(idx); }
+            });
+            row.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 6), UiKit.dp(this, 8), UiKit.dp(this, 6));
+            box.addView(row);
+        }
+        PopupWindow p = new PopupWindow(box, UiKit.dp(this, 220),
+                LinearLayout.LayoutParams.WRAP_CONTENT, true);
+        p.setBackgroundDrawable(UiKit.round(UiKit.surface(), 14));
+        p.setElevation(UiKit.dp(this, 8));
+        p.showAsDropDown(anchor, -UiKit.dp(this, 192), 0);
     }
 
-    private void LinearList(View v) {
-        LinearLayout m = v.findViewById(R.id.menu_list);
-        String[][] d = YuelData.ME_MENU;
-        for (int i = 0; i < d.length; i++) {
-            final String name = d[i][1];
-            m.addView(UiKit.iconRow(this, d[i][0], name, 36, new View.OnClickListener() {
-                @Override public void onClick(View x) {
-                    if ("设置".equals(name)) startActivity(new Intent(MainActivity.this, SettingsActivity.class));
-                    else toast(name);
-                }
-            }));
-            if (i < d.length - 1) m.addView(UiKit.divider(this));
+    private void onPlus(int i) {
+        switch (i) {
+            case 0: case 1:
+                Intent c = new Intent(this, CreateActivity.class);
+                c.putExtra("kind", i == 0 ? 1 : 2); startActivity(c); break;
+            case 2: startActivity(new Intent(this, AddFriendActivity.class)); break;
+            case 3: startActivity(new Intent(this, ScanActivity.class)); break;
+            case 4: startActivity(new Intent(this, TransferActivity.class)); break;
+            default: startActivity(new Intent(this, WalletActivity.class)); break;
         }
+    }
+
+    /** 图二抽屉：个人卡 + 功能列表 + 夜间/桂平 */
+    private void buildDrawer() {
+        final YuelRepo r = YuelRepo.get(this);
+        FrameLayout host = findViewById(R.id.drawer_profile);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(UiKit.round(0xE8FFFFFF, 18));
+        card.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(UiKit.avatar(this, r.selfName().substring(0, 1), 0, 1));
+        TextView name = UiKit.text(this, r.selfName(), 22, 0xFFFA5151, true);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
+        np.leftMargin = UiKit.dp(this, 10); name.setLayoutParams(np); top.addView(name);
+        TextView sw = UiKit.chip(this, "切换账号");
+        sw.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
+        });
+        top.addView(sw);
+        TextView qr = UiKit.text(this, "▦", 20, UiKit.text(), false);
+        qr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, QrActivity.class)); }
+        });
+        top.addView(qr);
+        card.addView(top);
+        TextView sign = UiKit.text(this, r.setting("signature", ""), 15, 0xFF1A1C22, false);
+        sign.setPadding(0, UiKit.dp(this, 10), 0, UiKit.dp(this, 8)); card.addView(sign);
+        card.addView(UiKit.text(this, "👑 🌞 🌟 ⭐     🪪 SVIP8     🎩", 14, 0xFF1A1C22, false));
+        LinearLayout tags = new LinearLayout(this);
+        tags.setOrientation(LinearLayout.HORIZONTAL);
+        String[] ts = {r.selfName(), "内向", "幻想被爱", "音乐"};
+        for (String s : ts) {
+            TextView t = UiKit.chip(this, s);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+            p.rightMargin = UiKit.dp(this, 8); t.setLayoutParams(p); tags.addView(t);
+        }
+        tags.setPadding(0, UiKit.dp(this, 10), 0, UiKit.dp(this, 10)); card.addView(tags);
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL); bottom.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.addView(UiKit.text(this, "9+条新互动    👍 9999+", 13, 0xFF1A1C22, false));
+        TextView make = UiKit.chip(this, "🐱 创建QQ秀");
+        make.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toast("QQ秀装扮已记入个性装扮（设置页可切换黑金图标）"); }
+        });
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+        make.setGravity(Gravity.END); make.setLayoutParams(mp); bottom.addView(make);
+        card.addView(bottom);
+        host.addView(card, new FrameLayout.LayoutParams(-1, -2));
+
+        LinearLayout menu = findViewById(R.id.drawer_menu);
+        String[][] ms = {{"🖼️","相册"},{"⭐","收藏"},{"📁","文件"},{"💰","钱包"},
+                {"👑","会员中心"},{"🎨","个性装扮"},{"📶","免流量"}};
+        for (int i = 0; i < ms.length; i++) {
+            final String n = ms[i][1];
+            menu.addView(UiKit.iconRow(this, ms[i][0], n, 34, new View.OnClickListener() {
+                @Override public void onClick(View v) { onDrawerItem(n); }
+            }));
+        }
+        findViewById(R.id.btn_night).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean to = !UiKit.dark;
+                r.setSetting("night", to ? "1" : "0");
+                UiKit.dark = to;
+                AppCompatDelegate.setDefaultNightMode(to
+                        ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+                YuelBus.get().post("night");
+                recreate();
+            }
+        });
+        findViewById(R.id.btn_city).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toast("桂平 · 本地局域网直连，不走云端"); }
+        });
+    }
+
+    private void onDrawerItem(String n) {
+        if ("钱包".equals(n)) startActivity(new Intent(this, WalletActivity.class));
+        else if ("文件".equals(n) || "相册".equals(n) || "收藏".equals(n))
+            startActivity(new Intent(this, TransferActivity.class));
+        else if ("个性装扮".equals(n)) startActivity(new Intent(this, SettingsActivity.class));
+        else if ("免流量".equals(n)) toast(YuelTransport.get().status());
+        else if ("会员中心".equals(n)) toast("当前图标：" + YuelIconSwitcher.label(this));
     }
 
     private void toast(String s) {
@@ -195,9 +401,9 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     @Override public void onBackPressed() {
+        if (drawer.isDrawerOpen(GravityCompat.START)) { drawer.closeDrawer(GravityCompat.START); return; }
         long now = System.currentTimeMillis();
         if (now - lastBack < 2000L) { YecLifecycleContract.exit(this); return; }
-        lastBack = now;
-        toast("再按一次退出 YUEL");
+        lastBack = now; toast("再按一次退出 YUEL");
     }
 }

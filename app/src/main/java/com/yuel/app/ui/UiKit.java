@@ -1,7 +1,6 @@
 package com.yuel.app.ui;
 
 import android.content.Context;
-import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
@@ -13,20 +12,30 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.yuel.app.R;
+import com.yuel.app.data.YuelModels;
 
-/** YUEL UI 组件工厂：按设计图重制的浅色卡片 / 头像 / 气泡 / 行 / 角标，纯代码零第三方素材。 */
+/** YUEL 2.0.0 UI 组件工厂：语义色随夜间模式切换，组件直接绑定真实 DB 模型。 */
 public final class UiKit {
     public static final int BRAND = 0xFF2D7DFF, GREEN = 0xFF07C160, RED = 0xFFFA5151;
     public static final int TEXT = 0xFF1A1C22, SUB = 0xFF8A909C, LINE = 0xFFEDEFF4;
+    public static volatile boolean dark = false;
 
     private UiKit() {}
-
     public static int dp(Context c, int v) {
         return Math.round(c.getResources().getDisplayMetrics().density * v);
     }
+    public static int bg() { return dark ? 0xFF10141C : 0xFFF4F6FA; }
+    public static int surface() { return dark ? 0xFF1A2130 : 0xFFFFFFFF; }
+    public static int surface2() { return dark ? 0xFF222B3C : 0xFFF8F9FC; }
+    public static int text() { return dark ? 0xFFE9EDF5 : TEXT; }
+    public static int sub() { return dark ? 0xFF8A93A5 : SUB; }
+    public static int line() { return dark ? 0xFF2A3345 : LINE; }
+    public static int brand() { return dark ? 0xFF5B9BFF : BRAND; }
+    public static int green() { return GREEN; }
+    public static int red() { return RED; }
     public static GradientDrawable round(int color, int r) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color); d.setCornerRadius(dpR(r)); return d;
+        GradientDrawable d = new GradientDrawable(); d.setColor(color);
+        d.setCornerRadius(dpR(r)); return d;
     }
     private static float dpR(int r) { return r * 3f; }
 
@@ -36,18 +45,42 @@ public final class UiKit {
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
+    public static TextView title(Context c, String s) { return text(c, s, 15, text(), true); }
     public static View divider(Context c) {
-        View v = new View(c); v.setBackgroundColor(LINE);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 1);
-        p.leftMargin = dp(c, 76); v.setLayoutParams(p);
+        View v = new View(c); v.setBackgroundColor(line());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1)));
+        p.leftMargin = dp(c, 60); v.setLayoutParams(p);
         return v;
     }
     public static View gap(Context c, int h) {
         View v = new View(c); v.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, h)));
         return v;
     }
+    public static LinearLayout card(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(round(surface(), 14));
+        l.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dp(c, 10); l.setLayoutParams(p);
+        return l;
+    }
+    public static TextView chip(Context c, String s) {
+        TextView t = text(c, s, 12, text(), false);
+        GradientDrawable d = round(surface2(), 999);
+        d.setStroke(Math.max(1, dp(c, 1)), line());
+        t.setBackground(d);
+        t.setPadding(dp(c, 12), dp(c, 5), dp(c, 12), dp(c, 5));
+        return t;
+    }
+    public static TextView button(Context c, String s, int color) {
+        TextView t = text(c, s, 14, 0xFFFFFFFF, true);
+        t.setBackground(round(color, 10));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
+        return t;
+    }
 
-    /** 渐变头像 + 首字 + 可选在线小点 */
     public static FrameLayout avatar(Context c, String letter, int variant, int dot) {
         int size = dp(c, 46);
         FrameLayout f = new FrameLayout(c);
@@ -56,52 +89,46 @@ public final class UiKit {
                 R.drawable.bg_avatar_3, R.drawable.bg_avatar_4, R.drawable.bg_avatar_5};
         View bg = new View(c); bg.setBackgroundResource(res[Math.abs(variant) % res.length]);
         f.addView(bg, new FrameLayout.LayoutParams(-1, -1));
-        TextView t = text(c, letter, 19, 0xFFFFFFFF, true);
-        t.setGravity(Gravity.CENTER);
+        TextView t = text(c, letter, 19, 0xFFFFFFFF, true); t.setGravity(Gravity.CENTER);
         f.addView(t, new FrameLayout.LayoutParams(-1, -1));
         if (dot != 0) {
             View d = new View(c);
-            int dr = dot == 1 ? R.drawable.bg_dot_green : dot == 2 ? R.drawable.bg_dot_blue : R.drawable.bg_dot_yellow;
-            d.setBackgroundResource(dr);
+            d.setBackgroundResource(dot == 1 ? R.drawable.bg_dot_green : dot == 2 ? R.drawable.bg_dot_blue : R.drawable.bg_dot_yellow);
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(c, 12), dp(c, 12));
-            p.gravity = Gravity.END | Gravity.BOTTOM;
-            f.addView(d, p);
+            p.gravity = Gravity.END | Gravity.BOTTOM; f.addView(d, p);
         }
         return f;
     }
 
-    /** 会话行：头像 + 标题/摘要 + 时间/角标/箭头 */
+    /** 会话行（真实 Conv 模型） */
+    public static LinearLayout conversationRow(Context c, YuelModels.Conv x, View.OnClickListener click) {
+        return conversationRow(c, x.name, x.summary, x.time, x.avatar, 0, x.badge, true, click);
+    }
     public static LinearLayout conversationRow(Context c, String name, String summary, String time,
                                                int variant, int dot, int badge, boolean arrow,
                                                View.OnClickListener click) {
         LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(c, 70));
         row.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
-        row.setBackgroundColor(0xFFFFFFFF);
-        String first = name.isEmpty() ? "Y" : name.substring(0, 1);
-        row.addView(avatar(c, first, variant, dot));
-        LinearLayout mid = new LinearLayout(c);
-        mid.setOrientation(LinearLayout.VERTICAL);
+        row.setBackgroundColor(surface());
+        row.addView(avatar(c, name.isEmpty() ? "Y" : name.substring(0, 1), variant, dot));
+        LinearLayout mid = new LinearLayout(c); mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
-        mp.leftMargin = dp(c, 12); mp.rightMargin = dp(c, 8);
-        mid.setLayoutParams(mp);
-        mid.addView(text(c, name, 16, TEXT, true));
-        TextView s = text(c, summary, 12, SUB, false);
+        mp.leftMargin = dp(c, 12); mp.rightMargin = dp(c, 8); mid.setLayoutParams(mp);
+        mid.addView(text(c, name, 16, text(), true));
+        TextView s = text(c, summary == null ? "" : summary, 12, sub(), false);
         s.setSingleLine(true); s.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.topMargin = dp(c, 4); s.setLayoutParams(sp);
-        mid.addView(s);
+        sp.topMargin = dp(c, 4); s.setLayoutParams(sp); mid.addView(s);
         row.addView(mid);
         LinearLayout right = new LinearLayout(c);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        right.addView(text(c, time, 11, SUB, false));
+        right.setOrientation(LinearLayout.VERTICAL); right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        right.addView(text(c, time == null ? "" : time, 11, sub(), false));
         if (badge > 0) {
             TextView b = text(c, badge > 99 ? "99+" : String.valueOf(badge), 10, 0xFFFFFFFF, true);
-            b.setBackgroundResource(R.drawable.bg_badge);
-            b.setGravity(Gravity.CENTER); b.setMinWidth(dp(c, 18)); b.setMinHeight(dp(c, 18));
+            b.setBackground(round(red(), 999)); b.setGravity(Gravity.CENTER);
+            b.setMinWidth(dp(c, 18)); b.setMinHeight(dp(c, 18));
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, dp(c, 18));
             bp.topMargin = dp(c, 6); bp.gravity = Gravity.END; b.setLayoutParams(bp);
             right.addView(b);
@@ -116,20 +143,15 @@ public final class UiKit {
         return row;
     }
 
-    /** 功能行：emoji 彩色图标 + 标题 + 箭头 */
     public static LinearLayout iconRow(Context c, String emoji, String title, int iconSize,
                                        View.OnClickListener click) {
         LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(c, 52));
-        row.setPadding(0, dp(c, 8), 0, dp(c, 8));
-        TextView ic = text(c, emoji, 20, TEXT, false);
-        ic.setGravity(Gravity.CENTER); ic.setBackgroundResource(R.drawable.bg_icon_soft);
-        int s = dp(c, iconSize);
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(s, s);
-        ic.setLayoutParams(ip); row.addView(ic);
-        TextView t = text(c, title, 15, TEXT, false);
+        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(c, 52)); row.setPadding(0, dp(c, 8), 0, dp(c, 8));
+        TextView ic = text(c, emoji, 20, text(), false);
+        ic.setGravity(Gravity.CENTER); ic.setBackground(round(brandSoft(), 10));
+        int s = dp(c, iconSize); ic.setLayoutParams(new LinearLayout.LayoutParams(s, s)); row.addView(ic);
+        TextView t = text(c, title, 15, text(), false);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
         tp.leftMargin = dp(c, 14); t.setLayoutParams(tp); row.addView(t);
         ImageView a = new ImageView(c); a.setImageResource(R.drawable.ic_chevron);
@@ -137,27 +159,30 @@ public final class UiKit {
         if (click != null) row.setOnClickListener(click);
         return row;
     }
+    private static int brandSoft() { return dark ? 0xFF26334A : 0xFFEAF2FF; }
 
-    /** 聊天气泡：mine 右蓝 / peer 左白；type 0=文字 1=图片 2=语音 */
+    /** 聊天气泡：mine 右蓝 / peer 左主题色；type 0=文字 1=图片 2=语音 3=文件 */
     public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant) {
         LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(mine ? Gravity.END : Gravity.START);
+        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(mine ? Gravity.END : Gravity.START);
         row.setPadding(0, dp(c, 7), 0, dp(c, 7));
-        String av = mine ? "我" : "友";
         if (!mine) {
-            FrameLayout a = avatar(c, av, variant, 0);
-            a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
-            row.addView(a);
+            FrameLayout a = avatar(c, "友", variant, 0);
+            a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
         }
         View body;
         if (type == 1) {
-            body = new View(c); body.setBackgroundResource(R.drawable.bg_photo);
+            body = new View(c); body.setBackground(round(0xFFC8A87A, 10));
             body.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 116), dp(c, 150)));
+        } else if (type == 3) {
+            TextView t = text(c, "📎 " + s, 13, mine ? 0xFFFFFFFF : text(), false);
+            t.setBackground(round(mine ? brand() : surface(), 10));
+            t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10)); t.setMaxWidth(dp(c, 240));
+            body = t;
         } else if (type == 2) {
             LinearLayout v = new LinearLayout(c);
             v.setOrientation(LinearLayout.HORIZONTAL); v.setGravity(Gravity.CENTER_VERTICAL);
-            v.setBackgroundResource(R.drawable.bubble_mine);
+            v.setBackground(round(brand(), 10));
             v.setPadding(dp(c, 12), dp(c, 9), dp(c, 12), dp(c, 9));
             ImageView sp = new ImageView(c); sp.setImageResource(R.drawable.ic_speaker);
             v.addView(sp, new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18)));
@@ -166,43 +191,34 @@ public final class UiKit {
             tp.leftMargin = dp(c, 8); t.setLayoutParams(tp); v.addView(t);
             body = v;
         } else {
-            TextView t = text(c, s, 15, mine ? 0xFFFFFFFF : TEXT, false);
-            t.setBackgroundResource(mine ? R.drawable.bubble_mine : R.drawable.bubble_peer);
-            t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
-            t.setMaxWidth(dp(c, 240));
+            TextView t = text(c, s, 15, mine ? 0xFFFFFFFF : text(), false);
+            t.setBackground(round(mine ? brand() : surface(), 10));
+            t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10)); t.setMaxWidth(dp(c, 240));
             body = t;
         }
         LinearLayout.LayoutParams bp = body.getLayoutParams() instanceof LinearLayout.LayoutParams
-                ? (LinearLayout.LayoutParams) body.getLayoutParams()
-                : new LinearLayout.LayoutParams(-2, -2);
+                ? (LinearLayout.LayoutParams) body.getLayoutParams() : new LinearLayout.LayoutParams(-2, -2);
         bp.leftMargin = dp(c, 8); bp.rightMargin = dp(c, 8);
         row.addView(body, bp);
         if (mine) {
-            FrameLayout a = avatar(c, av, 0, 0);
-            a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
-            row.addView(a);
+            FrameLayout a = avatar(c, "我", 0, 0);
+            a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
         }
         return row;
     }
 
-    /** 安全中心报告卡片 */
     public static LinearLayout reportCard(Context c, String title, String detail, int levelColor) {
-        LinearLayout card = new LinearLayout(c);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundResource(R.drawable.bg_card);
-        card.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.bottomMargin = dp(c, 10); card.setLayoutParams(p);
+        LinearLayout card = card(c);
         LinearLayout head = new LinearLayout(c);
         head.setOrientation(LinearLayout.HORIZONTAL); head.setGravity(Gravity.CENTER_VERTICAL);
-        View barV = new View(c); barV.setBackgroundColor(levelColor);
-        head.addView(barV, new LinearLayout.LayoutParams(dp(c, 3), dp(c, 16)));
-        TextView t = text(c, title, 15, TEXT, true);
+        View bar = new View(c); bar.setBackgroundColor(levelColor);
+        head.addView(bar, new LinearLayout.LayoutParams(dp(c, 3), dp(c, 16)));
+        TextView t = text(c, title, 15, text(), true);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
         tp.leftMargin = dp(c, 10); t.setLayoutParams(tp); head.addView(t);
         card.addView(head);
         if (detail != null && !detail.isEmpty()) {
-            TextView d = text(c, detail, 12, SUB, false);
+            TextView d = text(c, detail, 12, sub(), false);
             LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(-1, -2);
             dp2.topMargin = dp(c, 8); d.setLayoutParams(dp2); card.addView(d);
         }
