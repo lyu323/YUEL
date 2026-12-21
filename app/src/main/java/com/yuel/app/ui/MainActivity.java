@@ -187,13 +187,6 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         final LinearLayout list = v.findViewById(R.id.list);
         EditText search = v.findViewById(R.id.search);
         LinearLayout az = v.findViewById(R.id.az_index);
-        final Runnable[] refill = new Runnable[1];
-        refill[0] = new Runnable() {
-            @Override public void run() {
-                String q = ((EditText) findViewById(R.id.search) == null ? "" : "");
-                renderContacts(list, "");
-            }
-        };
         renderContacts(list, "");
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence x, int a, int b, int c) {}
@@ -323,8 +316,8 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         card.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14));
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(UiKit.avatar(this, r.selfName().substring(0, 1), 0, 1));
-        TextView name = UiKit.text(this, r.selfName(), 22, 0xFFFA5151, true);
+        top.addView(UiKit.avatar(this, r.selfName().isEmpty() ? "Y" : r.selfName().substring(0, 1), 0, 1));
+        TextView name = UiKit.text(this, r.selfName().isEmpty() ? "YUEL" : r.selfName(), 22, 0xFFFA5151, true);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
         np.leftMargin = UiKit.dp(this, 10); name.setLayoutParams(np); top.addView(name);
         TextView sw = UiKit.chip(this, "切换账号");

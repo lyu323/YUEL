@@ -33,8 +33,8 @@ public final class YuShield {
         r.add("生命周期契约", YecLifecycleContract.status(), safe);
         r.add("系统能力边界", YuShieldBoundary.status(), YuShieldBoundary.rootChannelClosed() ? safe : notice);
         r.add("退出路径守护", "主线程守卫已安装 · 退出清栈 finishAndRemoveTask · CLEAR_TASK 契约", safe);
-        r.add("UI 设计系统", "YUEL Light · 蓝 #2D7DFF / 绿 #07C160 · 14dp 卡片 · 4 tab 骨架"
-                + "\n语义色由 YuShieldPolicy 与 YEC 联动", safe);
+        r.add("UI 设计系统", "YUEL 2.0.0 · 图二侧滑抽屉 / 图三 4 tab 与 + 号菜单 · 夜间语义色"
+                + "\n双 App 图标（默认 / 黑金专属）· 语义色由 YuShieldPolicy 与 YEC 联动", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;

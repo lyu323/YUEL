@@ -18,12 +18,11 @@ public final class YuelRepo {
     }
     private final Context c;
     private final YuelDb db;
-    private final String selfId, selfName;
+    private final String selfId;
 
     private YuelRepo(Context ctx) {
         c = ctx; db = YuelDb.get(ctx);
         selfId = "y_" + YecKeyVault.identity(ctx);
-        selfName = db.setting("nickname", "YUEL 用户");
     }
     public String selfId() { return selfId; }
     public String selfName() { return db.setting("nickname", "YUEL 用户"); }
@@ -94,7 +93,7 @@ public final class YuelRepo {
         if (text == null || text.trim().isEmpty()) return false;
         String body = com.yuel.app.core.yec.YecStabilityGuard.limitText(text.trim());
         long ts = System.currentTimeMillis();
-        insertMessage(convId, selfId, selfName, body, ts, 1, 0);
+        insertMessage(convId, selfId, selfName(), body, ts, 1, 0);
         touchConv(convId, body, 0);
         // YEC/1 真实加密：AES-256-GCM 域 msg，AAD 绑定 canonical(selfId, broadcast)
         String token = YecCrypto.seal(c, "msg", ts, selfId, "broadcast", body);
@@ -102,7 +101,7 @@ public final class YuelRepo {
         try {
             JSONObject j = new JSONObject();
             j.put("t", "msg"); j.put("id", "p" + YuelDb.newId());
-            j.put("from", selfId); j.put("name", selfName);
+            j.put("from", selfId); j.put("name", selfName());
             j.put("conv", convId); j.put("c", token); j.put("ts", ts);
             YuelTransport.get().send(j.toString());
         } catch (Exception e) { return false; }
@@ -118,7 +117,7 @@ public final class YuelRepo {
         db.put("messages", v);
     }
     public void insertLocalMessage(String convId, String body, int type) {
-        insertMessage(convId, selfId, selfName, body, System.currentTimeMillis(), 1, type);
+        insertMessage(convId, selfId, selfName(), body, System.currentTimeMillis(), 1, type);
         touchConv(convId, body, 0);
         YuelBus.get().post("message");
     }
