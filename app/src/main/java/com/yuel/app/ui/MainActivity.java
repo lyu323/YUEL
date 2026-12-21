@@ -40,7 +40,7 @@ import com.yuel.app.net.YuelTransport;
 
 import java.util.List;
 
-/** YUEL 2.2.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
+/** YUEL 2.4.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
 public final class MainActivity extends AppCompatActivity implements YuelBus.Listener {
     private View[] pages = new View[4];
     private FrameLayout content;
@@ -113,20 +113,20 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         show(current);
     }
 
-    /** 3 个矢量 tab 按选中态染色；动态 tab 使用图7彩色/灰度原图 */
+    /** 消息/联系人/动态使用透明主体艺术图标（彩色选中 / 灰度未选中），频道矢量按选中态染色 */
     private void tintNav(int selectedId) {
-        int[] ids = {R.id.nav_messages, R.id.nav_channels, R.id.nav_contacts};
-        int[] icons = {R.drawable.ic_tab_message, R.drawable.ic_tab_channel, R.drawable.ic_tab_contact};
-        for (int i = 0; i < ids.length; i++) {
-            Drawable d = ContextCompat.getDrawable(this, icons[i]);
-            if (d == null) continue;
+        setArt(R.id.nav_messages, R.drawable.ic_tab_message_art, R.drawable.ic_tab_message_art_off, selectedId);
+        setArt(R.id.nav_contacts, R.drawable.ic_tab_contact_art, R.drawable.ic_tab_contact_art_off, selectedId);
+        setArt(R.id.nav_moments, R.drawable.ic_tab_moment_art, R.drawable.ic_tab_moment_art_off, selectedId);
+        Drawable d = ContextCompat.getDrawable(this, R.drawable.ic_tab_channel);
+        if (d != null) {
             d = DrawableCompat.wrap(d).mutate();
-            DrawableCompat.setTint(d, ids[i] == selectedId ? UiKit.brand() : 0xFF8A909C);
-            nav.getMenu().findItem(ids[i]).setIcon(d);
+            DrawableCompat.setTint(d, selectedId == R.id.nav_channels ? UiKit.brand() : 0xFF8A909C);
+            nav.getMenu().findItem(R.id.nav_channels).setIcon(d);
         }
-        nav.getMenu().findItem(R.id.nav_moments).setIcon(
-                selectedId == R.id.nav_moments
-                    ? R.drawable.ic_tab_moment_art : R.drawable.ic_tab_moment_art_off);
+    }
+    private void setArt(int itemId, int on, int off, int selectedId) {
+        nav.getMenu().findItem(itemId).setIcon(selectedId == itemId ? on : off);
     }
 
     private void updateHeader() {
@@ -355,26 +355,19 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             }).setNegativeButton("取消", null).show();
     }
 
-    /** 加号菜单 6 项全部接真实功能 */
+    /** 加号菜单 6 项全部接真实功能，图标统一为透明主体素材 */
     private void plusMenu(View anchor) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(UiKit.round(UiKit.surface(), 14));
         box.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 8), UiKit.dp(this, 8), UiKit.dp(this, 8));
-        String[][] items = {
-            {"⊕", "创建群聊"}, {"#", "创建频道"}, {"👤", "加好友/群"},
-            {"▣", "扫一扫"}, {"📤", "传文件"}, {"¥", "收付款"},
-        };
-        for (int i = 0; i < items.length; i++) {
+        String[] names = {"创建群聊", "创建频道", "加好友/群", "扫一扫", "传文件", "收付款"};
+        for (int i = 0; i < names.length; i++) {
             final int idx = i;
-            int icon = YuelIcons.of(items[i][1]);
-            LinearLayout row = icon != 0
-                    ? UiKit.iconRowIcon(this, icon, items[i][1], 34, new View.OnClickListener() {
+            LinearLayout row = UiKit.iconRowIcon(this, plusIcon(names[i]), names[i], 32,
+                    new View.OnClickListener() {
                         @Override public void onClick(View v) { onPlus(idx); }
-                      })
-                    : UiKit.iconRow(this, items[i][0], items[i][1], 34, new View.OnClickListener() {
-                        @Override public void onClick(View v) { onPlus(idx); }
-                      });
+                    });
             row.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 6), UiKit.dp(this, 8), UiKit.dp(this, 6));
             box.addView(row);
         }
@@ -382,6 +375,13 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         p.setBackgroundDrawable(UiKit.round(UiKit.surface(), 14));
         p.setElevation(UiKit.dp(this, 8));
         p.showAsDropDown(anchor, -UiKit.dp(this, 192), 0);
+    }
+    private int plusIcon(String n) {
+        if ("创建频道".equals(n)) return R.drawable.ic_tab_channel;
+        if ("创建群聊".equals(n) || "加好友/群".equals(n)) return R.drawable.ic_tab_contact_art;
+        if ("扫一扫".equals(n)) return R.drawable.ic_feat_scan;
+        if ("传文件".equals(n)) return R.drawable.ic_feat_cards;
+        return R.drawable.ic_feat_wallet;
     }
     private void onPlus(int i) {
         switch (i) {
@@ -453,7 +453,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         host.addView(card, new FrameLayout.LayoutParams(-1, -2));
 
         LinearLayout menu = findViewById(R.id.drawer_menu);
-        String[] names = {"相册","收藏","文件","钱包","会员中心","个性装扮","免流量","设置"};
+        String[] names = {"相册","收藏","文件","钱包","会员中心","个性装扮","设置"};
         for (final String n : names)
             menu.addView(UiKit.iconRowIcon(this, YuelIcons.of(n), n, 34,
                     new View.OnClickListener() {
@@ -491,7 +491,6 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             case "收藏": FeatureActivity.open(this, "favorites"); break;
             case "会员中心": FeatureActivity.open(this, "member"); break;
             case "个性装扮": FeatureActivity.open(this, "dress"); break;
-            case "免流量": FeatureActivity.open(this, "data"); break;
             case "设置": startActivity(new Intent(this, SettingsActivity.class)); break;
             default: toast(n);
         }

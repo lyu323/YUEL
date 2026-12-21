@@ -2,6 +2,7 @@ package com.yuel.app.ui;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -17,12 +18,17 @@ import com.yuel.app.data.YuelBus;
 import com.yuel.app.data.YuelModels;
 import com.yuel.app.data.YuelRepo;
 
-/** 真实聊天页：消息全部来自 SQLite，发送走 YEC 加密 + 局域网 UDP。 */
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/** 聊天页：消息来自 SQLite，发送走 YEC 加密 + WiFi/蓝牙双链路；含时间分隔与真实会话操作。 */
 public class ChatActivity extends AppCompatActivity implements YuelBus.Listener {
     protected String convId;
     private LinearLayout msgList;
     private ScrollView scroll;
     private EditText input;
+    private TextView state;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -34,8 +40,12 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         YuelRepo.setActiveConv(convId);
         YuelModels.Conv c = YuelRepo.get(this).conv(convId);
         ((TextView) findViewById(R.id.chat_title)).setText(c == null ? "会话" : c.name);
+        state = (TextView) findViewById(R.id.chat_state);
         findViewById(R.id.btn_back).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
+        });
+        findViewById(R.id.btn_more).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { more(); }
         });
         msgList = findViewById(R.id.msg_list);
         scroll = findViewById(R.id.msg_scroll);
@@ -68,15 +78,41 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         super.onResume();
         YuelRepo.setActiveConv(convId);
         YuelRepo.get(this).clearBadge(convId); // 已读即清红标，并广播刷新会话列表
+        updateState();
     }
     @Override protected void onPause() { YuelRepo.setActiveConv(""); super.onPause(); }
     @Override protected void onDestroy() { YuelRepo.setActiveConv(""); YuelBus.get().unregister(this); super.onDestroy(); }
     @Override public void onDataChanged(String reason) { render(); }
 
+    /** 顶部状态：按局域网对端/联系人在线状态真实显示 */
+    private void updateState() {
+        if (state == null) return;
+        YuelRepo r = YuelRepo.get(this);
+        YuelModels.Conv cv = r.conv(convId);
+        String pid = cv == null ? "" : (cv.peerId == null ? "" : cv.peerId);
+        boolean found = false;
+        for (YuelModels.Peer p : r.db().peers()) if (p.id.equals(pid)) found = true;
+        state.setText(found ? "在线 · 局域网可达" : cv != null && cv.kind == 2 ? "频道广播中" : "等待对方上线");
+        state.setTextColor(found ? 0xFF07C160 : UiKit.sub());
+    }
+
     protected void render() {
         if (msgList == null) return;
         msgList.removeAllViews();
-        for (final YuelModels.Message m : YuelRepo.get(this).db().messages(convId)) {
+        updateState();
+        final java.util.List<YuelModels.Message> ms = YuelRepo.get(this).db().messages(convId);
+        SimpleDateFormat f = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
+        long prev = 0;
+        for (final YuelModels.Message m : ms) {
+            // 间隔超过 5 分钟（或首条）插入居中时间分隔，聊天层次更清楚
+            if (prev == 0 || m.ts - prev > 5 * 60 * 1000L) {
+                TextView sep = UiKit.text(this, f.format(new Date(m.ts)), 11, UiKit.sub(), false);
+                sep.setGravity(Gravity.CENTER);
+                sep.setPadding(0, UiKit.dp(this, 8), 0, UiKit.dp(this, 8));
+                sep.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                msgList.addView(sep);
+            }
+            prev = m.ts;
             LinearLayout row = UiKit.bubble(this, m.mine == 1, m.type, m.body, 1, m.delivered == 1);
             row.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
@@ -99,6 +135,30 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         scroll.post(new Runnable() {
             @Override public void run() { scroll.fullScroll(View.FOCUS_DOWN); }
         });
+    }
+
+    /** 会话操作：真实查看/清记录/删会话 */
+    private void more() {
+        final YuelRepo r = YuelRepo.get(this);
+        final YuelModels.Conv cv = r.conv(convId);
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(cv == null ? "会话" : cv.name)
+            .setItems(new String[]{"会话信息", "清空聊天记录", "删除会话"},
+                new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        if (w == 0) {
+                            toast("会话 " + (cv == null ? convId : cv.name)
+                                    + " · 类型 " + (cv == null ? 0 : cv.kind)
+                                    + " · 消息 " + r.db().messages(convId).size() + " 条");
+                        } else if (w == 1) {
+                            r.db().exec("DELETE FROM messages WHERE conv_id=?", convId);
+                            r.db().exec("UPDATE conversations SET badge=0,summary='' WHERE id=?", convId);
+                            YuelBus.get().post("message"); render(); toast("已清空");
+                        } else {
+                            r.deleteConv(convId); finish(); toast("已删除会话");
+                        }
+                    }
+                }).show();
     }
     private void forward(final String body) {
         final java.util.List<YuelModels.Conv> cs = YuelRepo.get(this).db().convs(0);

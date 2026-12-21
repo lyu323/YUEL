@@ -398,6 +398,30 @@ public final class YuelRepo {
         YuelBus.get().post("wallet");
         return true;
     }
+    /** 充值：本地账本真实入账（渠道只作记账备注，不产生真实资金往来） */
+    public boolean recharge(double amount, String channel) {
+        if (amount <= 0) return false;
+        String ch = channel == null || channel.trim().isEmpty() ? "本地零钱" : channel.trim();
+        boolean ok = receive("充值 · " + ch, amount, "充值渠道：" + ch + "（本地账本）");
+        if (ok) {
+            insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                    "充值 ¥" + amount + "（" + ch + "）", 0);
+        }
+        return ok;
+    }
+    /** 充值累计与笔数（SQL 聚合，供钱包页统计） */
+    public double rechargeTotal() {
+        android.database.Cursor c = db.raw(
+            "SELECT COALESCE(SUM(amount),0), COUNT(*) FROM wallet WHERE title LIKE '充值 · %'", null);
+        double v = 0;
+        try { if (c.moveToFirst()) v = c.getDouble(0); } finally { c.close(); }
+        return v;
+    }
+    public int walletRechargeCount() {
+        android.database.Cursor c = db.raw("SELECT COUNT(*) FROM wallet WHERE title LIKE '充值 · %'", null);
+        int n = 0; try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
+        return n;
+    }
     public double balance() {
         android.database.Cursor c = db.raw("SELECT COALESCE(SUM(amount),0) FROM wallet", null);
         double r = 0; try { if (c.moveToFirst()) r = c.getDouble(0); } finally { c.close(); }

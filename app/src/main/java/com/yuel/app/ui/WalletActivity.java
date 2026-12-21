@@ -44,6 +44,12 @@ public final class WalletActivity extends AppCompatActivity implements com.yuel.
             @Override public void onClick(View v) { book(true, amt, to); }
         });
         row.addView(recv);
+        TextView top = UiKit.button(this, "充值", UiKit.brand());
+        top.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        top.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { recharge(); }
+        });
+        row.addView(top);
         root.addView(row);
         TextView qr = UiKit.button(this, "生成收款码", UiKit.brand());
         qr.setOnClickListener(new View.OnClickListener() {
@@ -79,6 +85,30 @@ public final class WalletActivity extends AppCompatActivity implements com.yuel.
                 (income ? "收款 ¥" : "付款 ¥") + a + (note.isEmpty() ? "" : "（" + note + "）"), 0);
         amt.setText(""); render();
     }
+    /** 充值（本地账本）：金额 + 渠道，真实落库并写入收付款记录会话 */
+    private void recharge() {
+        final EditText e = new EditText(this);
+        e.setHint("充值金额"); e.setTextColor(UiKit.text());
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setPadding(UiKit.dp(this, 20), UiKit.dp(this, 10), UiKit.dp(this, 20), 0);
+        final String[] channels = {"本地零钱", "银行卡", "支付宝", "微信"};
+        final int[] pick = {0};
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("充值（本地账本记账，不产生真实资金）")
+            .setSingleChoiceItems(channels, 0, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) { pick[0] = w; }
+            })
+            .setView(e)
+            .setPositiveButton("确认充值", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    double a = parse(e.getText().toString());
+                    if (a <= 0) { toast("请输入有效金额"); return; }
+                    boolean ok = YuelRepo.get(WalletActivity.this).recharge(a, channels[pick[0]]);
+                    toast(ok ? "充值 ¥" + a + " 已记入本地账本" : "充值失败");
+                    if (ok) render();
+                }
+            }).setNegativeButton("取消", null).show();
+    }
     private static double parse(String s) { try { return Double.parseDouble(s); } catch (Exception e) { return 0; } }
     private void render() {
         box.removeAllViews();
@@ -89,6 +119,9 @@ public final class WalletActivity extends AppCompatActivity implements com.yuel.
         LinearLayout head = UiKit.card(this);
         head.addView(UiKit.text(this, String.format(Locale.CHINA, "余额 ¥%.2f", r.balance()), 22, UiKit.brand(), true));
         head.addView(UiKit.text(this, String.format(Locale.CHINA, "收入 ¥%.2f · 支出 ¥%.2f · %d 笔流水", in, out, ws.size()),
+                12, UiKit.sub(), false));
+        head.addView(UiKit.text(this, String.format(Locale.CHINA,
+                "累计充值 ¥%.2f · %d 笔（本地账本，不涉真实资金）", r.rechargeTotal(), r.walletRechargeCount()),
                 12, UiKit.sub(), false));
         box.addView(head);
         LinearLayout c = UiKit.card(this);

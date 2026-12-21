@@ -67,7 +67,6 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             case "emoji": return "表情";
             case "member": return "会员中心";
             case "dress": return "个性装扮";
-            case "data": return "免流量 / 数据";
             case "search": return "搜索";
             case "status": return "在线状态";
             case "city": return "城市";
@@ -98,7 +97,6 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             case "emoji": emoji(); break;
             case "member": member(); break;
             case "dress": dress(); break;
-            case "data": data(); break;
             case "search": search(); break;
             case "status": status(); break;
             case "city": city(); break;
@@ -381,27 +379,6 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             v.setLayoutParams(new android.widget.FrameLayout.LayoutParams(-1, -1));
             addView(v);
         }
-    }
-
-    // ---------- 免流量：真实字节统计 ----------
-    private void data() {
-        YuelTransport t = YuelTransport.get();
-        final YuelRepo r = YuelRepo.get(this);
-        LinearLayout c = UiKit.card(this);
-        c.addView(UiKit.text(this, "局域网流量（真实计数，不耗移动数据）", 15, UiKit.text(), true));
-        c.addView(UiKit.text(this, "发送 " + t.packetsSent() + " 包 / " + t.bytesSent() + " B", 13, UiKit.sub(), false));
-        c.addView(UiKit.text(this, "接收 " + t.packetsReceived() + " 包 / " + t.bytesReceived() + " B", 13, UiKit.sub(), false));
-        c.addView(UiKit.text(this, "已发现对端 " + r.db().peers().size() + " 台", 13, UiKit.sub(), false));
-        c.addView(UiKit.text(this, t.status(), 11, UiKit.sub(), false));
-        c.addView(UiKit.text(this, YuelTransport.get().udpState().equals("监听中")
-                ? "UDP 监听正常" : "UDP 监听重连中（自动恢复）", 11, UiKit.sub(), false));
-        c.addView(UiKit.text(this, com.yuel.app.net.YuelBt.get().status(), 11, UiKit.sub(), false));
-        box.addView(c);
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(btn("立即刷新发现", UiKit.brand(), new View.OnClickListener() {
-                @Override public void onClick(View v) { YuelTransport.get().sendHello(true, null); render(); }
-            }));
-        }});
     }
 
     // ---------- 搜索：真实全局检索 ----------

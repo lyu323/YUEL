@@ -35,7 +35,7 @@ public final class YuelNotify {
             PendingIntent pi = PendingIntent.getActivity(c, convId.hashCode(), i, flags);
             String body = text == null ? "" : (text.length() > 60 ? text.substring(0, 60) + "…" : text);
             NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH)
-                    .setSmallIcon(R.drawable.ic_tab_message)
+                    .setSmallIcon(R.mipmap.ic_launcher)
                     .setContentTitle(name == null ? "YUEL 新消息" : name)
                     .setContentText(body)
                     .setAutoCancel(true)

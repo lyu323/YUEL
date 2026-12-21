@@ -200,17 +200,17 @@ public final class UiKit {
         }
         View body;
         if (type == 1) {
-            body = new View(c); body.setBackground(round(0xFFC8A87A, 10));
+            body = new View(c); body.setBackground(round(0xFFC8A87A, 16));
             body.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 116), dp(c, 150)));
         } else if (type == 3) {
             TextView t = text(c, "📎 " + s, 13, mine ? 0xFFFFFFFF : text(), false);
-            t.setBackground(round(mine ? brand() : surface(), 10));
+            t.setBackground(round(mine ? brand() : surface(), 16));
             t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10)); t.setMaxWidth(dp(c, 240));
             body = t;
         } else if (type == 2) {
             LinearLayout v = new LinearLayout(c);
             v.setOrientation(LinearLayout.HORIZONTAL); v.setGravity(Gravity.CENTER_VERTICAL);
-            v.setBackground(round(brand(), 10));
+            v.setBackground(round(brand(), 16));
             v.setPadding(dp(c, 12), dp(c, 9), dp(c, 12), dp(c, 9));
             ImageView sp = new ImageView(c); sp.setImageResource(R.drawable.ic_speaker);
             v.addView(sp, new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18)));
@@ -220,7 +220,7 @@ public final class UiKit {
             body = v;
         } else {
             TextView t = text(c, s, 15, mine ? 0xFFFFFFFF : text(), false);
-            t.setBackground(round(mine ? brand() : surface(), 10));
+            t.setBackground(round(mine ? brand() : surface(), 16));
             t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10)); t.setMaxWidth(dp(c, 240));
             body = t;
         }
@@ -228,15 +228,15 @@ public final class UiKit {
                 ? (LinearLayout.LayoutParams) body.getLayoutParams() : new LinearLayout.LayoutParams(-2, -2);
         bp.leftMargin = dp(c, 8); bp.rightMargin = dp(c, 8);
         row.addView(body, bp);
-        if (mine) {
-            FrameLayout a = avatar(c, "我", 0, 0);
-            a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
-        }
         if (delivered && mine) {
             TextView flag = text(c, "已送达", 10, sub(), false);
             LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-2, -2);
-            fp.rightMargin = dp(c, 6); fp.gravity = Gravity.BOTTOM;
-            row.addView(flag, fp);
+            fp.rightMargin = dp(c, 4); fp.gravity = Gravity.BOTTOM;
+            row.addView(flag, fp);   // 放在气泡与头像之间，不再顶到最右侧
+        }
+        if (mine) {
+            FrameLayout a = avatar(c, "我", 0, 0);
+            a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
         }
         return row;
     }

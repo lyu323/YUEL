@@ -8,30 +8,35 @@
         <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent"
             android:layout_gravity="center" android:orientation="vertical" android:gravity="center">
             <TextView android:id="@+id/chat_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textColor="@color/text" android:textSize="17sp" android:textStyle="bold"/>
+                android:textColor="@color/text" android:textSize="17sp" android:textStyle="bold" android:maxLines="1"/>
             <TextView android:id="@+id/chat_state" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="在线" android:textColor="@color/green" android:textSize="11sp"/>
+                android:text="等待对方上线" android:textColor="@color/text_sub" android:textSize="11sp"/>
         </LinearLayout>
-        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="end|center_vertical"
-            android:layout_marginEnd="16dp" android:src="@drawable/ic_more" android:contentDescription="更多"/>
+        <ImageView android:id="@+id/btn_more" android:layout_width="26dp" android:layout_height="26dp"
+            android:layout_gravity="end|center_vertical" android:layout_marginEnd="16dp"
+            android:src="@drawable/ic_more" android:contentDescription="会话操作"/>
     </FrameLayout>
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider"/>
     <ScrollView android:id="@+id/msg_scroll" android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1" android:fillViewport="true" android:scrollbars="none">
         <LinearLayout android:id="@+id/msg_list" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:padding="14dp"/>
+            android:orientation="vertical" android:paddingLeft="14dp" android:paddingRight="14dp"
+            android:paddingTop="10dp" android:paddingBottom="14dp"/>
     </ScrollView>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:background="@color/surface"
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="60dp" android:background="@color/surface"
         android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="12dp" android:paddingRight="12dp">
-        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_voice" android:contentDescription="语音"/>
-        <EditText android:id="@+id/input" android:layout_width="0dp" android:layout_height="38dp" android:layout_weight="1"
-            android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:background="@drawable/bg_input"
-            android:hint="" android:textColor="@color/text" android:textSize="15sp" android:inputType="text" android:maxLines="1"
-            android:paddingLeft="12dp" android:paddingRight="12dp"/>
-        <ImageView android:id="@+id/btn_emoji" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_feat_emoji" android:scaleType="fitCenter" android:contentDescription="表情"/>
-        <TextView android:id="@+id/btn_send" android:layout_width="wrap_content" android:layout_height="34dp"
+        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_voice" android:contentDescription="语音"/>
+        <EditText android:id="@+id/input" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1"
+            android:layout_marginStart="10dp" android:layout_marginEnd="8dp" android:background="@drawable/bg_input"
+            android:hint="发消息…" android:textColorHint="@color/text_sub" android:textColor="@color/text"
+            android:textSize="15sp" android:inputType="text" android:maxLines="1"
+            android:paddingLeft="14dp" android:paddingRight="14dp"/>
+        <ImageView android:id="@+id/btn_emoji" android:layout_width="28dp" android:layout_height="28dp"
+            android:src="@drawable/ic_feat_emoji" android:scaleType="fitCenter" android:contentDescription="表情"/>
+        <TextView android:id="@+id/btn_send" android:layout_width="wrap_content" android:layout_height="36dp"
             android:layout_marginStart="8dp" android:background="@drawable/bg_brand" android:gravity="center"
-            android:paddingLeft="14dp" android:paddingRight="14dp" android:text="发送" android:textColor="#FFFFFFFF"
+            android:paddingLeft="16dp" android:paddingRight="16dp" android:text="发送" android:textColor="#FFFFFFFF"
             android:textSize="14sp" android:textStyle="bold"/>
     </LinearLayout>
 </LinearLayout>

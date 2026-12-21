@@ -96,32 +96,59 @@ public final class CameraScanActivity extends Activity implements SurfaceHolder.
         if (camera != null || surface.getHolder().getSurface() == null
                 || !surface.getHolder().getSurface().isValid()) return;
         try {
-            camera = Camera.open();
-            camera.setDisplayOrientation(90);
+            camera = openBackCamera();
+            if (camera == null) { tip.setText("未找到可用后置相机，可用相册识别"); return; }
+            try { camera.setDisplayOrientation(90); } catch (Throwable ignored) {}
             Camera.Parameters p = camera.getParameters();
-            if (p.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))
-                p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
-            // 选一个适中的预览尺寸，兼顾清晰度与解码耗时
+            try {
+                if (p.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))
+                    p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+            } catch (Throwable ignored) {}
             Camera.Size best = null;
-            for (Camera.Size s : p.getSupportedPreviewSizes()) {
-                int px = s.width * s.height;
-                if (px >= 640 * 480 && px <= 1920 * 1080) { if (best == null || px > best.width * best.height) best = s; }
-            }
-            if (best != null) p.setPreviewSize(best.width, best.height);
-            Camera.Size s = p.getPreviewSize();
-            previewW = s.width; previewH = s.height;
-            camera.setParameters(p);
+            try {
+                for (Camera.Size sz : p.getSupportedPreviewSizes()) {
+                    int px = sz.width * sz.height;
+                    if (px >= 640 * 480 && px <= 1920 * 1080) {
+                        if (best == null || px > best.width * best.height) best = sz;
+                    }
+                }
+                if (best != null) p.setPreviewSize(best.width, best.height);
+            } catch (Throwable ignored) {}
+            Camera.Size sz = p.getPreviewSize();
+            if (sz == null) { tip.setText("相机无可用预览尺寸，可用相册识别"); release(); return; }
+            previewW = sz.width; previewH = sz.height;
+            try { camera.setParameters(p); } catch (Throwable ignored) {} // 参数被 ROM 拒绝时用默认参数继续
             camera.setPreviewDisplay(surface.getHolder());
-            // 缓冲模式：主动回收预览缓冲，避免帧被复用导致解码读到脏数据
             camera.setPreviewCallbackWithBuffer(this);
-            camera.addCallbackBuffer(new byte[previewW * previewH * 3 / 2]);
-            camera.addCallbackBuffer(new byte[previewW * previewH * 3 / 2]);
-            camera.startPreview();
+            int buf = previewW * previewH * 3 / 2;
+            try { camera.addCallbackBuffer(new byte[buf]); camera.addCallbackBuffer(new byte[buf]); }
+            catch (Throwable ignored) { camera.setPreviewCallbackWithBuffer(null); camera.setPreviewCallback(this); }
+            try { camera.startPreview(); }
+            catch (Throwable e) {
+                // 部分 ROM 首次 startPreview 与 Surface 就绪存在时序竞争，重试一次
+                try { Thread.sleep(120L); camera.startPreview(); }
+                catch (Throwable e2) { tip.setText("相机预览启动失败，可用相册识别"); release(); return; }
+            }
             tip.setText("相机已就绪 · " + previewW + "×" + previewH + " · 对准 YUEL 二维码");
         } catch (Exception e) {
             tip.setText("相机打开失败：" + e.getMessage() + "，可用相册识别");
             release();
         }
+    }
+    /** 优先后置摄像头；Camera.open() 在部分 ROM 上会抛异常，逐个尝试 */
+    private Camera openBackCamera() {
+        try {
+            int n = Camera.getNumberOfCameras();
+            for (int i = 0; i < n; i++) {
+                Camera.CameraInfo ci = new Camera.CameraInfo();
+                Camera.getCameraInfo(i, ci);
+                if (ci.facing == Camera.CameraInfo.CAMERA_FACING_BACK) {
+                    try { return Camera.open(i); } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
+        try { return Camera.open(); } catch (Throwable ignored) {}
+        return null;
     }
     private void release() {
         try { if (camera != null) { camera.setPreviewCallbackWithBuffer(null); camera.stopPreview(); camera.release(); } }
@@ -160,12 +187,12 @@ public final class CameraScanActivity extends Activity implements SurfaceHolder.
 
     @Override public void onPreviewFrame(final byte[] data, Camera cam) {
         long now = System.currentTimeMillis();
-        if (data == null) return;
-        if (done || decoding || now - last < 300L) { cam.addCallbackBuffer(data); return; }
+        if (data == null || cam == null) return;
+        if (done || decoding || now - last < 300L) { safeRecycle(cam, data); return; }
         last = now; decoding = true;
         // 关键：先复制帧，再立刻归还缓冲；后台线程用副本解码
         final byte[] copy = data.clone();
-        cam.addCallbackBuffer(data);
+        safeRecycle(cam, data);
         final int w = previewW, h = previewH;
         new Thread(new Runnable() {
             @Override public void run() {
@@ -182,6 +209,10 @@ public final class CameraScanActivity extends Activity implements SurfaceHolder.
                 });
             }
         }, "yuel-scan").start();
+    }
+
+    private void safeRecycle(Camera cam, byte[] data) {
+        try { cam.addCallbackBuffer(data); } catch (Throwable ignored) {}
     }
 
     private void finishWith(final String s) {

@@ -33,13 +33,15 @@ public final class YuShield {
         r.add("稳定性护栏", YecStabilityGuard.status(), safe);
         r.add("生命周期契约", YecLifecycleContract.status(), safe);
         r.add("系统能力边界", YuShieldBoundary.status(), YuShieldBoundary.rootChannelClosed() ? safe : notice);
-        r.add("退出路径守护", "主线程守卫已安装 · 退出清栈 finishAndRemoveTask · CLEAR_TASK 契约", safe);
+        r.add("退出路径守护", "主线程守卫 V2 已安装 · 后台线程异常拦截不杀进程 · 退出清栈 finishAndRemoveTask"
+                + "\n" + YecStabilityGuard.status(), safe);
         r.add("局域网链路与扫码", YuelTransport.get().status()
                 + "\n消息：共享密钥封装 → UDP 广播/单播 + 蓝牙 RFCOMM 双链路 → 对端分窗口防重放解封"
                 + " → ack 送达回执 → 未确认包 3s 幂等重发"
                 + "\n扫码：相机 NV21 旋转纠正 + ZXing 多尺度解码 → YUEL:ADD/PAY/JOIN/MSG/CARD 协议边界"
                 + " + 扫码记录表 + 二维码保存相册"
-                + "\n钱包：本地账本收支统计 + 收款码/扫码付款 + 流水增删", safe);
+                + "\n钱包：本地账本收支统计 + 充值（渠道记账）/收款码/扫码付款 + 流水增删"
+                + "\nUI：功能图标透明主体、导航艺术图标两态、聊天时间分隔与真实会话操作", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -49,6 +51,7 @@ public final class YuShield {
         YuShieldReport r = report(c);
         return SIGNATURE.contains("1.0.0") && r.size() == 12
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
+                && YecStabilityGuard.status().contains("v2")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");
     }
     public static String status(Context c) { return SIGNATURE + " · " + report(c).brief(); }

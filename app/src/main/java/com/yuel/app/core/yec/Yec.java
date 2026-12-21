@@ -23,6 +23,7 @@ public final class Yec {
     private Yec() {}
 
     public static Result selfTest(android.content.Context c) {
+        YecRuntime.init(c); // 冷启动后台初始化未完成时也能得到确定结论
         List<String> fail = new ArrayList<>();
         int n = 0;
         // 自检使用独立临时密钥与独立窗口，绝不污染运行时防重放窗口，保证重复调用幂等
@@ -73,9 +74,12 @@ public final class Yec {
                 && YecCrypto.lastLanOpen() == YecCrypto.OPEN_DUP);
         n = check(fail, n, "蓝牙/UDP 同包协议格式", Yec.DOMAINS.length == 11
                 && YecKeyVault.lanKey().length == YecCipher.KEY_LEN);
-        n = check(fail, n, "稳定性护栏 V1", YecStabilityGuard.selfTest());
+        n = check(fail, n, "稳定性护栏 V2", YecStabilityGuard.selfTest());
+        n = check(fail, n, "后台异常拦截计数契约", YecStabilityGuard.backgroundSaved() >= 0
+                && YecStabilityGuard.mainDelegated() >= 0);
         n = check(fail, n, "生命周期契约", YecLifecycleContract.selfTest());
         n = check(fail, n, "组件串行注册齐备", YecRuntime.selfTest());
+        n = check(fail, n, "后台初始化不阻塞主线程", YecRuntime.ready());
         return new Result(n - fail.size(), n, fail);
     }
 

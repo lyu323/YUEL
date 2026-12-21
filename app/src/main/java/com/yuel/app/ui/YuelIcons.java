@@ -14,7 +14,7 @@ public final class YuelIcons {
             case "卡包": return R.drawable.ic_feat_cards;
             case "表情": return R.drawable.ic_feat_emoji;
             case "扫一扫": return R.drawable.ic_feat_scan;
-            case "搜索": case "免流量": return R.drawable.ic_feat_search;
+            case "搜索": return R.drawable.ic_feat_search;
             case "文件": return R.drawable.ic_feat_cards;
             case "会员中心": return R.drawable.ic_feat_favorite;
             case "个性装扮": return R.drawable.ic_feat_settings;

@@ -20,7 +20,7 @@ import java.net.Socket;
 import java.util.HashSet;
 import java.util.Set;
 
-/** YUEL 2.3.0 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
+/** YUEL 2.4.0 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
  *  UDP/TCP 监听均带自动重连，网络切换后不会永久失效。 */
 public final class YuelTransport {
     public static final int UDP_PORT = 19876, TCP_PORT = 19877;
@@ -205,7 +205,7 @@ public final class YuelTransport {
     }
 
     public String status() {
-        return "YuelTransport/2.3.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/2.4.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()

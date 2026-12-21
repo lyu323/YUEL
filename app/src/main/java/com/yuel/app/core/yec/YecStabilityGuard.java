@@ -3,13 +3,16 @@ package com.yuel.app.core.yec;
 import android.os.Handler;
 import android.os.Looper;
 
-/** 稳定性护栏 V1：主线程守卫、文本限长、诊断限频、退出契约（无闪退底线）。 */
+/** 稳定性护栏 V2：主线程守卫升级为「后台线程异常不拖垮进程」+ 文本限长 + 诊断限频。
+ *  vivo / OriginOS 等 ROM 上相机、蓝牙、ZXing 解码线程偶发 RuntimeException，
+ *  默认处理器会直接杀进程；V2 对非主线程异常只记录并让该线程安全退出。 */
 public final class YecStabilityGuard {
-    public static final String SIGNATURE = "yec-stability-v1/1.0.0";
+    public static final String SIGNATURE = "yec-stability-v2/1.0.0";
     public static final int MAX_TEXT = 600, MAX_DIAG_MS = 2000;
     private static final YecStabilityGuard I = new YecStabilityGuard();
     public static YecStabilityGuard get() { return I; }
     private volatile long clips = 0, lastDiag = 0;
+    private volatile long backgroundSaved = 0, mainDelegated = 0;
     private volatile boolean installed = false;
     private YecStabilityGuard() {}
 
@@ -19,7 +22,16 @@ public final class YecStabilityGuard {
             final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
             Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
                 @Override public void uncaughtException(Thread t, Throwable e) {
-                    try { android.util.Log.e("YUEL", "guard: " + e); } catch (Throwable ignored) {}
+                    try { android.util.Log.e("YUEL", "guard[" + t.getName() + "]: " + e, e); }
+                    catch (Throwable ignored) {}
+                    boolean main = Looper.getMainLooper() != null
+                            && Thread.currentThread() == Looper.getMainLooper().getThread();
+                    if (!main) {
+                        // 后台线程异常：线程自然结束，进程存活，避免整 App 闪退
+                        I.backgroundSaved++;
+                        return;
+                    }
+                    I.mainDelegated++;
                     if (old != null) old.uncaughtException(t, e);
                 }
             });
@@ -41,13 +53,16 @@ public final class YecStabilityGuard {
     public static void postMain(Runnable r) {
         try { new Handler(Looper.getMainLooper()).post(r); } catch (Throwable ignored) {}
     }
+    public static long backgroundSaved() { return I.backgroundSaved; }
+    public static long mainDelegated() { return I.mainDelegated; }
     public static boolean selfTest() {
         String s = limitText(new String(new char[900]).replace('\0', 'x'));
-        return SIGNATURE.contains("1.0.0") && MAX_TEXT == 600 && s.length() < 700
-                && YecMetrics.selfTest();
+        return SIGNATURE.contains("2.0.0") && MAX_TEXT == 600 && s.length() < 700
+                && I.installed && YecMetrics.selfTest();
     }
     public static String status() {
         return SIGNATURE + " · 文本上限 " + MAX_TEXT + " 字 · 诊断 ≥" + MAX_DIAG_MS
-                + "ms · 主线程守卫 " + (I.installed ? "已安装" : "未安装") + " · 折叠 " + I.clips + " 次";
+                + "ms · 主线程守卫 " + (I.installed ? "已安装" : "未安装")
+                + " · 后台异常拦截 " + backgroundSaved + " 次 · 折叠 " + I.clips + " 次";
     }
 }
