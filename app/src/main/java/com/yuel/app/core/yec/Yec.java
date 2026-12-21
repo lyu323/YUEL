@@ -79,7 +79,7 @@ public final class Yec {
                 && YecStabilityGuard.mainDelegated() >= 0);
         n = check(fail, n, "生命周期契约", YecLifecycleContract.selfTest());
         n = check(fail, n, "组件串行注册齐备", YecRuntime.selfTest());
-        n = check(fail, n, "后台初始化不阻塞主线程", YecRuntime.ready());
+        n = check(fail, n, "后台初始化不阻塞主线程", YecRuntime.get().ready());
         return new Result(n - fail.size(), n, fail);
     }
 

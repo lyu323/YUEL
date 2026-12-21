@@ -63,6 +63,6 @@ public final class YecStabilityGuard {
     public static String status() {
         return SIGNATURE + " · 文本上限 " + MAX_TEXT + " 字 · 诊断 ≥" + MAX_DIAG_MS
                 + "ms · 主线程守卫 " + (I.installed ? "已安装" : "未安装")
-                + " · 后台异常拦截 " + backgroundSaved + " 次 · 折叠 " + I.clips + " 次";
+                + " · 后台异常拦截 " + I.backgroundSaved + " 次 · 折叠 " + I.clips + " 次";
     }
 }
