@@ -28,6 +28,19 @@ public final class YuelModels {
         public double amount;
         public long ts;
     }
+    public static final class Favorite {
+        public String id, kind, refId, title, content;
+        public long ts;
+    }
+    public static final class Card {
+        public String id, title, no, note;
+        public long ts;
+    }
+    public static final class Account {
+        public String id, name;
+        public int avatar, active;
+        public long ts;
+    }
     public static final class Peer {
         public String id, name, ip;
         public long lastSeen;

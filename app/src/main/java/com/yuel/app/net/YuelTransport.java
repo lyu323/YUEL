@@ -26,7 +26,7 @@ public final class YuelTransport {
     private Context c;
     private volatile boolean running = false;
     private WifiManager.MulticastLock lock;
-    private volatile long sent = 0, received = 0;
+    private volatile long sent = 0, received = 0, bytesSent = 0, bytesReceived = 0;
     private YuelTransport() {}
 
     public synchronized void start(Context ctx) {
@@ -68,7 +68,7 @@ public final class YuelTransport {
                 DatagramPacket p = new DatagramPacket(buf, buf.length);
                 s.receive(p);
                 String json = new String(p.getData(), p.getOffset(), p.getLength(), "UTF-8");
-                received++;
+                received++; bytesReceived += p.getLength();
                 YuelRepo.get(c).onPacket(json, p.getAddress().getHostAddress());
             }
         } catch (Exception ignored) {
@@ -109,10 +109,13 @@ public final class YuelTransport {
     }
 
     public void sendHello(boolean reply, String onlyIp) {
+        if (!running || c == null) return;
         try {
             JSONObject j = new JSONObject();
             j.put("t", "hello"); j.put("id", YuelRepo.get(c).selfId());
             j.put("name", YuelRepo.get(c).selfName()); j.put("reply", reply ? 1 : 0);
+            j.put("status", YuelRepo.get(c).setting("status", "在线"));
+            j.put("from", YuelRepo.get(c).selfId());
             if (onlyIp != null) sendTo(j.toString(), onlyIp); else send(j.toString());
         } catch (Exception ignored) {}
     }
@@ -122,13 +125,13 @@ public final class YuelTransport {
         sendTo(json, "255.255.255.255");
         for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers()) sendTo(json, p.ip);
     }
-    private void sendTo(String json, String ip) {
+    public void sendTo(String json, String ip) {
         DatagramSocket s = null;
         try {
             s = new DatagramSocket(); s.setBroadcast(true);
             byte[] b = json.getBytes("UTF-8");
             DatagramPacket p = new DatagramPacket(b, b.length, InetAddress.getByName(ip), UDP_PORT);
-            s.send(p); sent++;
+            s.send(p); sent++; bytesSent += b.length;
         } catch (Exception ignored) {
         } finally { if (s != null) try { s.close(); } catch (Exception ignored) {} }
     }
@@ -157,8 +160,13 @@ public final class YuelTransport {
     }
 
     public String status() {
-        return "YuelTransport/2.0.0 · UDP " + UDP_PORT + " / TCP " + TCP_PORT
-                + " · 发 " + sent + " 包 / 收 " + received + " 包 · " + (running ? "运行中" : "未启动");
+        return "YuelTransport/2.1.0 · UDP " + UDP_PORT + " / TCP " + TCP_PORT
+                + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
+                + " · 对端 " + YuelRepo.get(c).db().peers().size() + " 台 · " + (running ? "运行中" : "未启动");
     }
     public boolean running() { return running; }
+    public long bytesSent() { return bytesSent; }
+    public long bytesReceived() { return bytesReceived; }
+    public long packetsSent() { return sent; }
+    public long packetsReceived() { return received; }
 }

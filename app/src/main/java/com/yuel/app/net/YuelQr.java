@@ -34,6 +34,20 @@ public final class YuelQr {
         } catch (WriterException e) { return null; }
     }
 
+    /** 缩放后重试解码，提升相册截图/小图二维码识别率 */
+    public static String decodeSmart(Bitmap bmp) {
+        if (bmp == null) return null;
+        String r = decode(bmp);
+        if (r != null) return r;
+        for (float f : new float[]{2f, 0.5f, 1.5f}) {
+            Bitmap s = Bitmap.createScaledBitmap(bmp,
+                    Math.max(64, (int) (bmp.getWidth() * f)), Math.max(64, (int) (bmp.getHeight() * f)), true);
+            r = decode(s);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
     public static String decode(Bitmap bmp) {
         if (bmp == null) return null;
         int w = bmp.getWidth(), h = bmp.getHeight();

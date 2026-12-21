@@ -29,13 +29,11 @@ jobs:
           unzip -q /tmp/gradle.zip -d /opt
           echo "GRADLE=/opt/gradle-8.2/bin/gradle" >> $GITHUB_ENV
           /opt/gradle-8.2/bin/gradle --version | head -6
-      - name: 生成发布签名
+      - name: 校验固定发布签名（与仓库内 keystore 一致，杜绝签名冲突）
         run: |
           set -e
-          mkdir -p signing
-          keytool -genkeypair -v -keystore signing/yuel.jks -alias yuel -keyalg RSA -keysize 2048 \
-            -validity 10000 -storepass yuel2026 -keypass yuel2026 \
-            -dname "CN=YUEL, OU=YUEL, O=YUEL, L=Guigang, ST=Guangxi, C=CN" 2>&1 | tail -2
+          test -s signing/yuel.jks
+          keytool -list -keystore signing/yuel.jks -storepass yuel2026 -alias yuel | head -5
       - name: 编译 YUEL APK
         run: |
           set -e
@@ -66,12 +64,12 @@ jobs:
           keys=['YEC/1.0.0','YUS/1.0.0','yec-lifecycle/1.0.0','yec-stability-v1/1.0.0',
                 'yus-boundary/1.0.0','AES/GCM/NoPadding','HmacSHA256','AndroidKeyStore',
                 'Lcom/yuel/app/core/yec/Yec;','Lcom/yuel/app/core/yus/YuShield;',
-                'YuelTransport/2.0.0','yuel.db','CREATE TABLE conversations',
+                'YuelTransport/2.1.0','yuel.db','CREATE TABLE conversations',
                 'YUEL:ADD:','YUEL:PAY:','UDP_PORT','TCP_PORT','QRCodeWriter',
                 'Lcom/yuel/app/data/YuelRepo;','Lcom/yuel/app/data/YuelDb;',
                 'Lcom/yuel/app/net/YuelTransport;','Lcom/yuel/app/ui/YuelIconSwitcher;',
                 'Lcom/yuel/app/ui/MainActivity;','Lcom/yuel/app/ui/ChatActivity;',
-                'com.yuel.app.BlackGoldIcon','YUEL']
+                'com.yuel.yuel.BlackGoldIcon','YUEL']
           for k in keys:
               assert k.encode() in d, 'dex 缺常量: '+k
           # AGP 8 默认短化资源路径（res/-B.png 等），按 PNG IHDR 尺寸核验 5 套密度图标
@@ -105,5 +103,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f YUEL.apk
-          git diff --quiet --cached || git commit -m "YUEL 2.0.0 编译产物 [skip ci]"
+          git diff --quiet --cached || git commit -m "YUEL 2.1.0 编译产物 [skip ci]"
           git push origin main || true

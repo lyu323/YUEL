@@ -48,8 +48,19 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                 render();
             }
         });
+        View emoji = findViewById(R.id.btn_emoji);
+        if (emoji != null) emoji.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { FeatureActivity.openForResult(ChatActivity.this, "emoji", 77); }
+        });
         render();
         YuelBus.get().register(this);
+    }
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 77 && res == RESULT_OK && data != null) {
+            String e = data.getStringExtra("emoji");
+            if (e != null) input.setText(input.getText().toString() + e);
+        }
     }
     @Override protected void onDestroy() { YuelBus.get().unregister(this); super.onDestroy(); }
     @Override public void onDataChanged(String reason) { render(); }
@@ -57,11 +68,41 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     protected void render() {
         if (msgList == null) return;
         msgList.removeAllViews();
-        for (YuelModels.Message m : YuelRepo.get(this).db().messages(convId))
-            msgList.addView(UiKit.bubble(this, m.mine == 1, m.type, m.body, 1));
+        for (final YuelModels.Message m : YuelRepo.get(this).db().messages(convId)) {
+            LinearLayout row = UiKit.bubble(this, m.mine == 1, m.type, m.body, 1);
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    new androidx.appcompat.app.AlertDialog.Builder(ChatActivity.this)
+                        .setTitle("消息操作")
+                        .setItems(new String[]{"加入收藏", "转发到会话", "删除消息"},
+                            new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int w) {
+                                    YuelRepo r = YuelRepo.get(ChatActivity.this);
+                                    if (w == 0) { r.favoriteMessage(m.id); toast("已加入收藏"); }
+                                    else if (w == 1) forward(m.body);
+                                    else { r.db().exec("DELETE FROM messages WHERE id=?", m.id); render(); toast("已删除"); }
+                                }
+                            }).show();
+                    return true;
+                }
+            });
+            msgList.addView(row);
+        }
         scroll.post(new Runnable() {
             @Override public void run() { scroll.fullScroll(View.FOCUS_DOWN); }
         });
+    }
+    private void forward(final String body) {
+        final java.util.List<YuelModels.Conv> cs = YuelRepo.get(this).db().convs(0);
+        String[] names = new String[cs.size()];
+        for (int i = 0; i < cs.size(); i++) names[i] = cs.get(i).name;
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("转发到")
+            .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    YuelRepo.get(ChatActivity.this).send(cs.get(w).id, body, 0);
+                    toast("已转发");
+                }
+            }).show();
     }
     protected void toast(String s) {
         try { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}

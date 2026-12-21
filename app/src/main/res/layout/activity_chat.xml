@@ -28,7 +28,7 @@
             android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:background="@drawable/bg_input"
             android:hint="" android:textColor="@color/text" android:textSize="15sp" android:inputType="text" android:maxLines="1"
             android:paddingLeft="12dp" android:paddingRight="12dp"/>
-        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_emoji" android:contentDescription="表情"/>
+        <ImageView android:id="@+id/btn_emoji" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_feat_emoji" android:scaleType="fitCenter" android:contentDescription="表情"/>
         <TextView android:id="@+id/btn_send" android:layout_width="wrap_content" android:layout_height="34dp"
             android:layout_marginStart="8dp" android:background="@drawable/bg_brand" android:gravity="center"
             android:paddingLeft="14dp" android:paddingRight="14dp" android:text="发送" android:textColor="#FFFFFFFF"

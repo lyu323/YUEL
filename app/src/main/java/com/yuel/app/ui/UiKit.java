@@ -33,6 +33,13 @@ public final class UiKit {
     public static int brand() { return dark ? 0xFF5B9BFF : BRAND; }
     public static int green() { return GREEN; }
     public static int red() { return RED; }
+    /** 把裁剪图标缩放成可放入输入框的小 drawable */
+    public static android.graphics.drawable.Drawable smallIcon(Context c, int res, int sizeDp) {
+        android.graphics.drawable.Drawable d = androidx.core.content.ContextCompat.getDrawable(c, res);
+        if (d == null) return null;
+        d.setBounds(0, 0, dp(c, sizeDp), dp(c, sizeDp));
+        return d;
+    }
     public static GradientDrawable round(int color, int r) {
         GradientDrawable d = new GradientDrawable(); d.setColor(color);
         d.setCornerRadius(dpR(r)); return d;
@@ -139,6 +146,24 @@ public final class UiKit {
             LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14));
             ap.leftMargin = dp(c, 4); a.setLayoutParams(ap); row.addView(a);
         }
+        if (click != null) row.setOnClickListener(click);
+        return row;
+    }
+
+    /** 使用图二图三裁剪图标的功能行（版式与 emoji 版完全一致） */
+    public static LinearLayout iconRowIcon(Context c, int iconRes, String title, int iconSize,
+                                          View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(c, 52)); row.setPadding(0, dp(c, 8), 0, dp(c, 8));
+        ImageView ic = new ImageView(c); ic.setImageResource(iconRes);
+        int s = dp(c, iconSize); ic.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        ic.setScaleType(ImageView.ScaleType.FIT_CENTER); row.addView(ic);
+        TextView t = text(c, title, 15, text(), false);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tp.leftMargin = dp(c, 14); t.setLayoutParams(tp); row.addView(t);
+        ImageView a = new ImageView(c); a.setImageResource(R.drawable.ic_chevron);
+        row.addView(a, new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14)));
         if (click != null) row.setOnClickListener(click);
         return row;
     }

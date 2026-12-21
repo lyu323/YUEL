@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""YUEL 2.0.0 静态审计：真实数据/网络/双图标/两核心系统/UI 还原/CI 契约。"""
+"""YUEL 2.1.0 静态审计：真实全功能/相机扫码/双图标/裁剪图标/两核心系统/CI 契约。"""
 import os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JAVA = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'com', 'yuel', 'app')
@@ -28,10 +28,11 @@ yus = {n: java('core/yus/' + n + '.java') for n in
 ui = {n: java('ui/' + n + '.java') for n in
       ['MainActivity','ChatActivity','ChannelActivity','SecurityActivity','SettingsActivity',
        'UiKit','YuelIconSwitcher','QrActivity','ScanActivity','AddFriendActivity',
-       'CreateActivity','TransferActivity','WalletActivity']}
+       'CreateActivity','TransferActivity','WalletActivity','FeatureActivity',
+       'CameraScanActivity','YuelIcons']}
 data = {n: java('data/' + n + '.java') for n in
         ['YuelDb','YuelRepo','YuelBus','YuelModels']}
-net = {n: java('net/' + n + '.java') for n in ['YuelTransport','YuelQr']}
+net = {n: java('net/' + n + '.java') for n in ['YuelTransport','YuelQr','YuelRouter']}
 app = java('core/YuelApp.java')
 man = rd('app/src/main/AndroidManifest.xml')
 bg = rd('app/build.gradle')
@@ -47,8 +48,8 @@ for f in ['build.gradle','settings.gradle','gradle.properties','README.md','LICE
     chk('骨架 '+f, os.path.exists(os.path.join(ROOT,f)))
 chk('仓库名 YUEL', 'rootProject.name = "YUEL"' in rd('settings.gradle'))
 chk('应用名 YUEL', '<string name="app_name">YUEL</string>' in res('values/strings.xml'))
-chk('applicationId com.yuel.app', "applicationId 'com.yuel.app'" in bg)
-chk('版本 2.0.0', "versionName '2.0.0'" in bg and 'versionCode 2' in bg)
+chk('新包名避免签名冲突', "applicationId 'com.yuel.yuel'" in bg)
+chk('版本 2.1.0', "versionName '2.1.0'" in bg and 'versionCode 3' in bg)
 chk('compileSdk 34', 'compileSdk 34' in bg)
 chk('Material / drawerlayout / zxing', 'material:1.11.0' in bg and 'drawerlayout:1.1.1' in bg and 'zxing:core:3.5.3' in bg)
 chk('无旧项目残留', 'yuegchat' not in bg.lower() and 'yuegchat' not in man.lower())
@@ -58,7 +59,7 @@ chk('无静态演示数据类', not os.path.exists(os.path.join(JAVA,'ui','YuelD
     and 'YuelData' not in ''.join(ui.values()))
 
 # 2) 真实数据层
-chk('SQLite 7 张表', data['YuelDb'].count('CREATE TABLE') == 7)
+chk('SQLite 10 张表', data['YuelDb'].count('CREATE TABLE') >= 10)
 chk('首次落库 seed', 'seed(d)' in data['YuelDb'] and 'd.insert(' in data['YuelDb'])
 chk('会话/联系人/消息/动态/钱包/对端/设置表', all(('CREATE TABLE '+t) in data['YuelDb']
     for t in ['conversations','contacts','messages','moments','wallet','peers','settings']))
@@ -113,8 +114,8 @@ chk('能力边界 11 条', 'dangerCount() == 11' in yus['YuShieldBoundary'])
 chk('安全中心展示报告', 'YuShield.report(this)' in ui['SecurityActivity'])
 
 # 6) 双图标切换（图一黑金）
-chk('默认 alias', 'com.yuel.app.DefaultIcon' in man and 'android:enabled="true"' in man)
-chk('黑金 alias', 'com.yuel.app.BlackGoldIcon' in man and 'android:enabled="false"' in man)
+chk('默认 alias', 'com.yuel.yuel.DefaultIcon' in man and 'android:enabled="true"' in man)
+chk('黑金 alias', 'com.yuel.yuel.BlackGoldIcon' in man and 'android:enabled="false"' in man)
 chk('黑金图标资源', '@mipmap/ic_launcher_black_gold' in man and '@mipmap/ic_launcher_black_gold_round' in man)
 chk('黑金 5 密度 PNG', all(os.path.exists(os.path.join(RES,'mipmap-'+d,'ic_launcher_black_gold.png'))
     for d in ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']))
@@ -150,10 +151,46 @@ chk('CI 名称', 'name: build-yuel' in ci)
 chk('CI 编译', '$GRADLE assembleRelease' in ci)
 chk('CI 签名', 'signing/yuel.jks' in ci)
 chk('CI 审计', 'tools/yuel_audit.py' in ci)
-chk('CI 自查真实常量', 'YuelTransport/2.0.0' in ci and 'YUEL:ADD' in ci)
+chk('CI 自查真实常量', 'YuelTransport/2.1.0' in ci and 'YUEL:ADD' in ci)
 chk('CI 产物提交', 'YUEL.apk' in ci and '[skip ci]' in ci)
 
-print('== YUEL 2.0.0 静态审计 ==')
+# 9) 2.1.0 专项：签名修复 / 裁剪图标 / 相机扫码 / 全功能
+chk('固定 keystore 入库', os.path.exists(os.path.join(ROOT,'signing','yuel.jks'))
+    and '*.jks' not in rd('.gitignore'))
+chk('CI 校验固定签名', '校验固定发布签名' in ci and 'keytool -list' in ci
+    and 'keytool -genkeypair' not in ci)
+chk('8 枚裁剪图标', all(os.path.exists(os.path.join(RES,'drawable-nodpi','ic_feat_'+n+'.png'))
+    for n in ['settings','wallet','favorite','album','cards','emoji','scan','search']))
+chk('图标映射', 'YuelIcons' in ui['MainActivity'] and len(ui['YuelIcons']) > 300)
+chk('裁剪图标用于菜单/抽屉/输入框', all(x in ui['MainActivity'] for x in
+    ['iconRowIcon','ic_feat_search','YuelIcons.of']))
+chk('聊天表情图标', 'ic_feat_emoji' in res('layout/activity_chat.xml')
+    and 'FeatureActivity.openForResult' in ui['ChatActivity'])
+chk('相机权限', 'android.permission.CAMERA' in man)
+chk('相机实时扫码', 'Camera.open' in ui['CameraScanActivity']
+    and 'onPreviewFrame' in ui['CameraScanActivity'] and 'PlanarYUVLuminanceSource' in ui['CameraScanActivity'])
+chk('扫码路由统一', all(x in net['YuelRouter'] for x in ['YUEL:ADD:','YUEL:PAY:','YUEL:JOIN:'])
+    and 'applyQr' in data['YuelRepo'])
+chk('扫码智能识别', 'decodeSmart' in net['YuelQr'] and 'YuelQr.decodeSmart' in ui['ScanActivity'])
+chk('加好友局域网发现', 'addPeerAsContact' in ui['AddFriendActivity']
+    and 'db().peers()' in ui['AddFriendActivity'])
+chk('定向发送', 'sendTo(j.toString(), target)' in data['YuelRepo'])
+chk('收藏/卡包/账号真实表', all(('CREATE TABLE '+t) in data['YuelDb'] for t in ['favorites','cards','accounts']))
+chk('全功能页', 'FeatureActivity' in man and all(('case "'+f+'":') in ui['FeatureActivity'] for f in
+    ['album','favorites','cards','emoji','member','dress','data','search','status','city','accounts','qqshow','feed']))
+chk('相册读 MediaStore', 'MediaStore.Images' in ui['FeatureActivity'])
+chk('全局搜索真实 SQL', "body LIKE ?" in ui['FeatureActivity'])
+chk('抽屉新增设置入口', '"设置"' in ui['MainActivity'] and 'YuelIcons.of(n)' in ui['MainActivity'])
+chk('保留图四 + 菜单 6 项', all(x in ui['MainActivity'] for x in
+    ['创建群聊','创建频道','加好友/群','扫一扫','传文件','收付款']))
+chk('保留图五抽屉结构', all(x in ui['MainActivity'] for x in
+    ['drawer_profile','切换账号','创建QQ秀','会员中心','个性装扮','免流量','btn_night','btn_city']))
+chk('消息长按收藏/转发', 'favoriteMessage' in ui['ChatActivity'] and 'forward(' in ui['ChatActivity'])
+chk('夜间与资料真实持久化', 'setSetting("night"' in ui['SettingsActivity']
+    and 'updateProfile' in data['YuelRepo'])
+chk('CI 产物信息 2.1.0', 'YUEL 2.1.0 编译产物' in ci)
+
+print('== YUEL 2.1.0 静态审计 ==')
 print('检查 %d 项 · 失败 %d' % (ok_n, len(fail)))
 if fail:
     for x in fail: print('  ✘', x)

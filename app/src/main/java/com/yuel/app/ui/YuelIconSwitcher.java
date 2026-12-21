@@ -8,8 +8,8 @@ import com.yuel.app.data.YuelRepo;
 
 /** 真实 App 图标切换：两个 activity-alias 互切（默认蓝紫 / 图一黑金专属）。 */
 public final class YuelIconSwitcher {
-    public static final String DEFAULT = "com.yuel.app.DefaultIcon";
-    public static final String BLACK_GOLD = "com.yuel.app.BlackGoldIcon";
+    public static final String DEFAULT = "com.yuel.yuel.DefaultIcon";
+    public static final String BLACK_GOLD = "com.yuel.yuel.BlackGoldIcon";
     private YuelIconSwitcher() {}
 
     public static void use(Context c, boolean blackGold) {

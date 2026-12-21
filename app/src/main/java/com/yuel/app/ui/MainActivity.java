@@ -71,7 +71,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             @Override public void onClick(View v) { drawer.closeDrawer(GravityCompat.START); }
         });
         findViewById(R.id.btn_status).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toast("状态：在线，可收发局域网消息"); }
+            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "status"); }
         });
         buildDrawer();
         updateHeader();
@@ -87,7 +87,10 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
     @Override public void onDataChanged(String reason) {
         pages = new View[4];
         updateHeader();
-        if ("night".equals(reason)) { recreate(); return; }
+        if ("night".equals(reason) || "profile".equals(reason) || "account".equals(reason)
+                || "member".equals(reason) || "city".equals(reason)) {
+            YuelBus.get().unregister(this); recreate(); return;
+        }
         show(current);
     }
 
@@ -133,6 +136,8 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         List<YuelModels.Conv> cs = YuelRepo.get(this).db().convs(0);
         fillConvs(list, cs);
         EditText s = v.findViewById(R.id.search);
+        s.setCompoundDrawables(UiKit.smallIcon(this, R.drawable.ic_feat_search, 16), null, null, null);
+        s.setCompoundDrawablePadding(UiKit.dp(this, 6));
         s.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence x, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence x, int a, int b, int c) {}
@@ -186,6 +191,8 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         View v = getLayoutInflater().inflate(R.layout.page_contacts, content, false);
         final LinearLayout list = v.findViewById(R.id.list);
         EditText search = v.findViewById(R.id.search);
+        search.setCompoundDrawables(UiKit.smallIcon(this, R.drawable.ic_feat_search, 16), null, null, null);
+        search.setCompoundDrawablePadding(UiKit.dp(this, 6));
         LinearLayout az = v.findViewById(R.id.az_index);
         renderContacts(list, "");
         search.addTextChangedListener(new TextWatcher() {
@@ -211,13 +218,28 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         List<YuelModels.Contact> cs = YuelRepo.get(this).db().contacts(q);
         for (int i = 0; i < cs.size(); i++) {
             final YuelModels.Contact x = cs.get(i);
-            list.addView(UiKit.conversationRow(this, x.name, x.online == 1 ? "在线" : "离线", x.letter,
+            LinearLayout row = UiKit.conversationRow(this, x.name, x.online == 1 ? "在线" : "离线", x.letter,
                     x.avatar, x.online, 0, true, new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             String cid = YuelRepo.get(MainActivity.this).findOrCreateConv(x.id, x.name, 0);
                             openChat(cid);
                         }
-                    }));
+                    });
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    new androidx.appcompat.app.AlertDialog.Builder(MainActivity.this)
+                        .setTitle("联系人 " + x.name)
+                        .setItems(new String[]{"发消息", "删除联系人"}, new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                YuelRepo repo = YuelRepo.get(MainActivity.this);
+                                if (w == 0) { openChat(repo.findOrCreateConv(x.id, x.name, 0)); }
+                                else { repo.deleteContact(x.id); renderContacts(list, ""); toast("已删除联系人"); }
+                            }
+                        }).show();
+                    return true;
+                }
+            });
+            list.addView(row);
             if (i < cs.size() - 1) list.addView(UiKit.divider(this));
         }
     }
@@ -262,6 +284,8 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             g.addView(UiKit.iconRow(this, d[i][0], name, 36, new View.OnClickListener() {
                 @Override public void onClick(View x) {
                     if ("扫一扫".equals(name)) startActivity(new Intent(MainActivity.this, ScanActivity.class));
+                    else if ("朋友圈".equals(name) || "视频号".equals(name) || "看一看".equals(name)
+                            || "游戏中心".equals(name)) FeatureActivity.open(MainActivity.this, "feed");
                     else toast("打开 " + name);
                 }
             }));
@@ -281,9 +305,14 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         };
         for (int i = 0; i < items.length; i++) {
             final int idx = i;
-            LinearLayout row = UiKit.iconRow(this, items[i][0], items[i][1], 34, new View.OnClickListener() {
-                @Override public void onClick(View v) { onPlus(idx); }
-            });
+            int icon = YuelIcons.of(items[i][1]);
+            LinearLayout row = icon != 0
+                    ? UiKit.iconRowIcon(this, icon, items[i][1], 34, new View.OnClickListener() {
+                        @Override public void onClick(View v) { onPlus(idx); }
+                      })
+                    : UiKit.iconRow(this, items[i][0], items[i][1], 34, new View.OnClickListener() {
+                        @Override public void onClick(View v) { onPlus(idx); }
+                      });
             row.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 6), UiKit.dp(this, 8), UiKit.dp(this, 6));
             box.addView(row);
         }
@@ -316,13 +345,13 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         card.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14));
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(UiKit.avatar(this, r.selfName().isEmpty() ? "Y" : r.selfName().substring(0, 1), 0, 1));
+        top.addView(UiKit.avatar(this, r.selfName().isEmpty() ? "Y" : r.selfName().substring(0, 1), r.selfAvatar(), 1));
         TextView name = UiKit.text(this, r.selfName().isEmpty() ? "YUEL" : r.selfName(), 22, 0xFFFA5151, true);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
         np.leftMargin = UiKit.dp(this, 10); name.setLayoutParams(np); top.addView(name);
         TextView sw = UiKit.chip(this, "切换账号");
         sw.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
+            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "accounts"); }
         });
         top.addView(sw);
         TextView qr = UiKit.text(this, "▦", 20, UiKit.text(), false);
@@ -333,7 +362,9 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         card.addView(top);
         TextView sign = UiKit.text(this, r.setting("signature", ""), 15, 0xFF1A1C22, false);
         sign.setPadding(0, UiKit.dp(this, 10), 0, UiKit.dp(this, 8)); card.addView(sign);
-        card.addView(UiKit.text(this, "👑 🌞 🌟 ⭐     🪪 SVIP8     🎩", 14, 0xFF1A1C22, false));
+        card.addView(UiKit.text(this, "1".equals(r.setting("member", "1"))
+                ? "👑 🌞 🌟 ⭐     🪪 SVIP8     🎩"
+                : "👑 🌞       普通用户    🎩", 14, 0xFF1A1C22, false));
         LinearLayout tags = new LinearLayout(this);
         tags.setOrientation(LinearLayout.HORIZONTAL);
         String[] ts = {r.selfName(), "内向", "幻想被爱", "音乐"};
@@ -348,7 +379,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         bottom.addView(UiKit.text(this, "9+条新互动    👍 9999+", 13, 0xFF1A1C22, false));
         TextView make = UiKit.chip(this, "🐱 创建QQ秀");
         make.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toast("QQ秀装扮已记入个性装扮（设置页可切换黑金图标）"); }
+            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "qqshow"); }
         });
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
         make.setGravity(Gravity.END); make.setLayoutParams(mp); bottom.addView(make);
@@ -357,12 +388,17 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
 
         LinearLayout menu = findViewById(R.id.drawer_menu);
         String[][] ms = {{"🖼️","相册"},{"⭐","收藏"},{"📁","文件"},{"💰","钱包"},
-                {"👑","会员中心"},{"🎨","个性装扮"},{"📶","免流量"}};
+                {"👑","会员中心"},{"🎨","个性装扮"},{"📶","免流量"},{"⚙","设置"}};
         for (int i = 0; i < ms.length; i++) {
             final String n = ms[i][1];
-            menu.addView(UiKit.iconRow(this, ms[i][0], n, 34, new View.OnClickListener() {
-                @Override public void onClick(View v) { onDrawerItem(n); }
-            }));
+            int icon = YuelIcons.of(n);
+            menu.addView(icon != 0
+                ? UiKit.iconRowIcon(this, icon, n, 34, new View.OnClickListener() {
+                    @Override public void onClick(View v) { onDrawerItem(n); }
+                  })
+                : UiKit.iconRow(this, ms[i][0], n, 34, new View.OnClickListener() {
+                    @Override public void onClick(View v) { onDrawerItem(n); }
+                  }));
         }
         findViewById(R.id.btn_night).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -376,17 +412,22 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             }
         });
         findViewById(R.id.btn_city).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toast("桂平 · 本地局域网直连，不走云端"); }
+            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "city"); }
         });
     }
 
     private void onDrawerItem(String n) {
-        if ("钱包".equals(n)) startActivity(new Intent(this, WalletActivity.class));
-        else if ("文件".equals(n) || "相册".equals(n) || "收藏".equals(n))
-            startActivity(new Intent(this, TransferActivity.class));
-        else if ("个性装扮".equals(n)) startActivity(new Intent(this, SettingsActivity.class));
-        else if ("免流量".equals(n)) toast(YuelTransport.get().status());
-        else if ("会员中心".equals(n)) toast("当前图标：" + YuelIconSwitcher.label(this));
+        switch (n) {
+            case "钱包": startActivity(new Intent(this, WalletActivity.class)); break;
+            case "文件": startActivity(new Intent(this, TransferActivity.class)); break;
+            case "相册": FeatureActivity.open(this, "album"); break;
+            case "收藏": FeatureActivity.open(this, "favorites"); break;
+            case "会员中心": FeatureActivity.open(this, "member"); break;
+            case "个性装扮": FeatureActivity.open(this, "dress"); break;
+            case "免流量": FeatureActivity.open(this, "data"); break;
+            case "设置": startActivity(new Intent(this, SettingsActivity.class)); break;
+            default: toast(n);
+        }
     }
 
     private void toast(String s) {

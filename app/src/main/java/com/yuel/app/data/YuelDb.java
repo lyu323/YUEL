@@ -13,7 +13,7 @@ import java.util.UUID;
 /** YUEL 2.0.0 真实持久化：7 张 SQLite 表 + 首次启动落库初始数据。 */
 public final class YuelDb extends SQLiteOpenHelper {
     public static final String NAME = "yuel.db";
-    public static final int VER = 1;
+    public static final int VER = 2;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -31,9 +31,19 @@ public final class YuelDb extends SQLiteOpenHelper {
         d.execSQL("CREATE TABLE wallet(id TEXT PRIMARY KEY, title TEXT, amount REAL, ts INTEGER, note TEXT)");
         d.execSQL("CREATE TABLE peers(id TEXT PRIMARY KEY, name TEXT, ip TEXT, last_seen INTEGER)");
         d.execSQL("CREATE TABLE settings(k TEXT PRIMARY KEY, v TEXT)");
+        d.execSQL("CREATE TABLE favorites(id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, title TEXT, content TEXT, ts INTEGER)");
+        d.execSQL("CREATE TABLE cards(id TEXT PRIMARY KEY, title TEXT, no TEXT, note TEXT, ts INTEGER)");
+        d.execSQL("CREATE TABLE accounts(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, active INTEGER, ts INTEGER)");
         seed(d);
     }
-    @Override public void onUpgrade(SQLiteDatabase d, int a, int b) { /* 2.0.0 首版 */ }
+    @Override public void onUpgrade(SQLiteDatabase d, int a, int b) {
+        // 2.1.0：增量建新表，旧数据（会话/联系人/消息/账本）完整保留
+        if (a < 2) {
+            d.execSQL("CREATE TABLE IF NOT EXISTS favorites(id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, title TEXT, content TEXT, ts INTEGER)");
+            d.execSQL("CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, title TEXT, no TEXT, note TEXT, ts INTEGER)");
+            d.execSQL("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, active INTEGER, ts INTEGER)");
+        }
+    }
 
     /** 首次启动把版式初始数据真实写入数据库，此后全部增删改查落在 SQLite */
     private void seed(SQLiteDatabase d) {
@@ -102,10 +112,27 @@ public final class YuelDb extends SQLiteOpenHelper {
         setRaw(d, "nickname", "林囚宇");
         setRaw(d, "signature", "I want to watch the sunset with you.");
         setRaw(d, "yuel_id", "YUEL024");
+        setRaw(d, "yuel_salt", java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16));
         setRaw(d, "night", "0");
         setRaw(d, "icon", "default");
+        setRaw(d, "status", "在线");
+        setRaw(d, "city", "桂平");
+        setRaw(d, "member", "1");
+        setRaw(d, "avatar", "0");
+        // 初始账号：安装级身份派生，真实账号切换基于此扩展
+        ContentValues ac = new ContentValues();
+        ac.put("id", "y_" + identitySeed(d));
+        ac.put("name", "林囚宇"); ac.put("avatar", 0); ac.put("active", 1); ac.put("ts", now);
+        d.insert("accounts", null, ac);
     }
 
+    private static String identitySeed(SQLiteDatabase d) {
+        // 与 YecKeyVault 身份同源：安装级固定 salt → HKDF → hex
+        Cursor c = d.rawQuery("SELECT v FROM settings WHERE k='yuel_salt'", null);
+        String salt = "";
+        try { if (c.moveToFirst()) salt = c.getString(0); } finally { c.close(); }
+        return salt.length() >= 16 ? salt.substring(0, 16) : "0000000000000000";
+    }
     private static void setRaw(SQLiteDatabase d, String k, String v) {
         ContentValues c = new ContentValues(); c.put("k", k); c.put("v", v);
         d.insertWithOnConflict("settings", null, c, SQLiteDatabase.CONFLICT_REPLACE);
@@ -134,7 +161,9 @@ public final class YuelDb extends SQLiteOpenHelper {
     }
     public synchronized List<YuelModels.Conv> convs(int kind) {
         List<YuelModels.Conv> out = new ArrayList<>();
-        Cursor c = raw("SELECT id,name,summary,time,avatar,badge,pinned,kind,peer_id,updated FROM conversations WHERE kind=? ORDER BY pinned DESC, updated DESC", new String[]{String.valueOf(kind)});
+        String sql = "SELECT id,name,summary,time,avatar,badge,pinned,kind,peer_id,updated FROM conversations"
+                + (kind < 0 ? "" : " WHERE kind=?") + " ORDER BY pinned DESC, updated DESC";
+        Cursor c = raw(sql, kind < 0 ? null : new String[]{String.valueOf(kind)});
         try {
             while (c.moveToNext()) {
                 YuelModels.Conv x = new YuelModels.Conv();
@@ -201,6 +230,50 @@ public final class YuelDb extends SQLiteOpenHelper {
             }
         } finally { c.close(); }
         return out;
+    }
+    public synchronized List<YuelModels.Favorite> favorites() {
+        List<YuelModels.Favorite> out = new ArrayList<>();
+        Cursor c = raw("SELECT id,kind,ref_id,title,content,ts FROM favorites ORDER BY ts DESC", null);
+        try {
+            while (c.moveToNext()) {
+                YuelModels.Favorite x = new YuelModels.Favorite();
+                x.id=c.getString(0); x.kind=c.getString(1); x.refId=c.getString(2);
+                x.title=c.getString(3); x.content=c.getString(4); x.ts=c.getLong(5);
+                out.add(x);
+            }
+        } finally { c.close(); }
+        return out;
+    }
+    public synchronized List<YuelModels.Card> cards() {
+        List<YuelModels.Card> out = new ArrayList<>();
+        Cursor c = raw("SELECT id,title,no,note,ts FROM cards ORDER BY ts DESC", null);
+        try {
+            while (c.moveToNext()) {
+                YuelModels.Card x = new YuelModels.Card();
+                x.id=c.getString(0); x.title=c.getString(1); x.no=c.getString(2);
+                x.note=c.getString(3); x.ts=c.getLong(4);
+                out.add(x);
+            }
+        } finally { c.close(); }
+        return out;
+    }
+    public synchronized List<YuelModels.Account> accounts() {
+        List<YuelModels.Account> out = new ArrayList<>();
+        Cursor c = raw("SELECT id,name,avatar,active,ts FROM accounts ORDER BY ts ASC", null);
+        try {
+            while (c.moveToNext()) {
+                YuelModels.Account x = new YuelModels.Account();
+                x.id=c.getString(0); x.name=c.getString(1); x.avatar=c.getInt(2);
+                x.active=c.getInt(3); x.ts=c.getLong(4);
+                out.add(x);
+            }
+        } finally { c.close(); }
+        return out;
+    }
+    public synchronized YuelModels.Account activeAccount() {
+        List<YuelModels.Account> a = accounts();
+        for (YuelModels.Account x : a) if (x.active == 1) return x;
+        return a.isEmpty() ? null : a.get(0);
     }
     public synchronized List<YuelModels.Peer> peers() {
         List<YuelModels.Peer> out = new ArrayList<>();
