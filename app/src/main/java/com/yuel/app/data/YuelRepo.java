@@ -116,7 +116,7 @@ public final class YuelRepo {
         long ts = System.currentTimeMillis();
         insertMessage(convId, selfId(), selfName(), body, ts, 1, type);
         touchConv(convId, type == 1 ? "[图片] " + body : type == 3 ? "[文件] " + body : body, 0);
-        String token = YecCrypto.seal(c, "msg", ts, selfId, "broadcast", body);
+        String token = YecCrypto.seal(c, "msg", ts, selfId(), "broadcast", body);
         if (token == null) return false;
         try {
             JSONObject j = new JSONObject();
