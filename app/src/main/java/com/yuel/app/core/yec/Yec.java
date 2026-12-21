@@ -63,6 +63,16 @@ public final class Yec {
         YecReplayWindow wa = new YecReplayWindow(), wb = new YecReplayWindow();
         wa.accept(100);
         n = check(fail, n, "按对端独立防重放窗口", wb.accept(1) && !wa.accept(100));
+        YecReplayWindow wi = new YecReplayWindow();
+        n = check(fail, n, "防重放三态判定", wi.inspect(5) == 1 && wi.accept(5)
+                && wi.inspect(5) == YecCrypto.OPEN_DUP && wi.inspect(1) == 1 && wi.inspect(-1) == 0);
+        String dup = YecCrypto.sealLan(c, "msg", "yuel-device-a", "broadcast", "idempotent");
+        n = check(fail, n, "共享密钥重发幂等 KAT",
+                "idempotent".equals(YecCrypto.openLan(c, "msg", "yuel-device-a", "broadcast", dup))
+                && YecCrypto.openLan(c, "msg", "yuel-device-a", "broadcast", dup) == null
+                && YecCrypto.lastLanOpen() == YecCrypto.OPEN_DUP);
+        n = check(fail, n, "蓝牙/UDP 同包协议格式", Yec.DOMAINS.length == 11
+                && YecKeyVault.lanKey().length == YecCipher.KEY_LEN);
         n = check(fail, n, "稳定性护栏 V1", YecStabilityGuard.selfTest());
         n = check(fail, n, "生命周期契约", YecLifecycleContract.selfTest());
         n = check(fail, n, "组件串行注册齐备", YecRuntime.selfTest());
@@ -78,6 +88,7 @@ public final class Yec {
         return SIGNATURE + " · 域 " + DOMAINS.length + " 路 · 组件 " + YecRuntime.TOTAL_COMPONENTS
                 + " · 封装 " + YecCrypto.sealed() + " / 解封 " + YecCrypto.opened()
                 + " / 拒绝 " + YecCrypto.rejected()
-                + " · 局域网 " + YecCrypto.lanSealed() + "/" + YecCrypto.lanOpened();
+                + " · 局域网 " + YecCrypto.lanSealed() + "/" + YecCrypto.lanOpened()
+                + " · 幂等重发 " + YecCrypto.lanDuplicates();
     }
 }

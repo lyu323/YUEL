@@ -62,6 +62,8 @@ public final class SettingsActivity extends AppCompatActivity {
             {"免流量 / 数据", "data"},
             {"全局搜索", "search"},
             {"动态 / 朋友圈", "feed"},
+            {"扫码记录", "scans"},
+            {"链路诊断", "diagnostics"},
         };
         for (final String[] e : entries) add(card, e[0], new View.OnClickListener() {
             @Override public void onClick(View v) { FeatureActivity.open(SettingsActivity.this, e[1]); }
@@ -69,11 +71,14 @@ public final class SettingsActivity extends AppCompatActivity {
         add(card, "局域网状态", new View.OnClickListener() {
             @Override public void onClick(View v) { toast(YuelTransport.get().status()); }
         });
+        add(card, "蓝牙局域网通信（" + com.yuel.app.net.YuelBt.get().status() + "）", new View.OnClickListener() {
+            @Override public void onClick(View v) { FeatureActivity.open(SettingsActivity.this, "diagnostics"); }
+        });
         add(card, "安全中心（YEC/1 与 YU盾）", new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, SecurityActivity.class)); }
         });
-        add(card, "关于 YUEL 2.2.0", new View.OnClickListener() {
-            @Override public void onClick(View v) { toast("YUEL 2.2.0 · 真实链路 / 双图标 / 相机扫码"); }
+        add(card, "关于 YUEL 2.3.0", new View.OnClickListener() {
+            @Override public void onClick(View v) { toast("YUEL 2.3.0 · WiFi+蓝牙双链路 / 双图标 / 扫码与钱包系统"); }
         });
         list.addView(card);
     }

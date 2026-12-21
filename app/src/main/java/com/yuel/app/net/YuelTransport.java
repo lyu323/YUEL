@@ -20,7 +20,7 @@ import java.net.Socket;
 import java.util.HashSet;
 import java.util.Set;
 
-/** YUEL 2.2.0 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
+/** YUEL 2.3.0 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
  *  UDP/TCP 监听均带自动重连，网络切换后不会永久失效。 */
 public final class YuelTransport {
     public static final int UDP_PORT = 19876, TCP_PORT = 19877;
@@ -53,11 +53,21 @@ public final class YuelTransport {
             @Override public void run() {
                 while (running) {
                     sendHello(true, null);
+                    YuelBt.get().sendHello();
                     try { Thread.sleep(5000L); } catch (InterruptedException ignored) {}
                 }
             }
         }, "yuel-hello");
         hello.setDaemon(true); hello.start();
+        Thread retry = new Thread(new Runnable() {
+            @Override public void run() {
+                while (running) {
+                    try { YuelRepo.get(c).retryUndelivered(); } catch (Throwable ignored) {}
+                    try { Thread.sleep(3000L); } catch (InterruptedException ignored) {}
+                }
+            }
+        }, "yuel-retry");
+        retry.setDaemon(true); retry.start();
     }
 
     private void udpLoop() {
@@ -140,9 +150,14 @@ public final class YuelTransport {
         Set<String> ips = new HashSet<>();
         ips.add("255.255.255.255");
         for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers()) ips.add(p.ip);
-        for (String ip : ips) sendTo(json, ip);
+        for (String ip : ips) {
+            if (ip == null || ip.startsWith("bt:")) continue; // bt: 由下方全链路发送覆盖，避免重复
+            sendTo(json, ip);
+        }
+        YuelBt.get().send(json); // 蓝牙 RFCOMM 并行链路
     }
     public void sendTo(String json, String ip) {
+        if (ip != null && ip.startsWith("bt:")) { YuelBt.get().sendToMac(ip.substring(3), json); return; }
         DatagramSocket s = null;
         try {
             s = new DatagramSocket(); s.setBroadcast(true);
@@ -160,7 +175,8 @@ public final class YuelTransport {
             JSONObject j = new JSONObject();
             j.put("t", "ack"); j.put("from", YuelRepo.get(c).selfId());
             j.put("to", to); j.put("id", packetId);
-            if (ip != null) sendTo(j.toString(), ip); else send(j.toString());
+            if (ip != null && ip.startsWith("bt:")) YuelBt.get().sendToMac(ip.substring(3), j.toString());
+            else if (ip != null) sendTo(j.toString(), ip); else send(j.toString());
             acksSent++;
         } catch (Exception ignored) {}
     }
@@ -189,9 +205,10 @@ public final class YuelTransport {
     }
 
     public String status() {
-        return "YuelTransport/2.2.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/2.3.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
+                + " · " + YuelBt.get().status()
                 + " · 对端 " + (c == null ? 0 : YuelRepo.get(c).db().peers().size()) + " 台 · " + (running ? "运行中" : "未启动");
     }
     public boolean running() { return running; }

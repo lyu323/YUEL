@@ -19,6 +19,9 @@ public final class YuelRepo {
     }
     private final Context c;
     private final YuelDb db;
+    private static volatile String ACTIVE_CONV = "";
+    public static void setActiveConv(String id) { ACTIVE_CONV = id == null ? "" : id; }
+    public static String activeConv() { return ACTIVE_CONV; }
 
     private YuelRepo(Context ctx) { c = ctx; db = YuelDb.get(ctx); ensureAccount(); }
 
@@ -97,7 +100,10 @@ public final class YuelRepo {
         db.exec("UPDATE conversations SET summary=?, time=?, updated=?, badge=MAX(0,badge+?) WHERE id=?",
                 summary, f.format(new java.util.Date()), System.currentTimeMillis(), badgeDelta, id);
     }
-    public void clearBadge(String id) { db.exec("UPDATE conversations SET badge=0 WHERE id=?", id); }
+    public void clearBadge(String id) {
+        db.exec("UPDATE conversations SET badge=0 WHERE id=?", id);
+        YuelBus.get().post("conversation");
+    }
     public void deleteConv(String id) {
         db.exec("DELETE FROM conversations WHERE id=?", id);
         db.exec("DELETE FROM messages WHERE conv_id=?", id);
@@ -124,19 +130,37 @@ public final class YuelRepo {
             j.put("from", selfId()); j.put("name", selfName());
             j.put("conv", convId); j.put("c", token); j.put("ts", ts); j.put("type", type);
             j.put("pid", mid);
-            // 定向：单聊只发给该对端 IP，群聊/频道广播
             YuelModels.Conv cv = conv(convId);
-            String target = null;
-            if (cv != null && cv.peerId != null && !cv.peerId.isEmpty() && cv.kind == 0) {
-                for (YuelModels.Peer p : db.peers())
-                    if (p.id.equals(cv.peerId)) { target = p.ip; break; }
-            }
-            if (target != null) YuelTransport.get().sendTo(j.toString(), target);
-            else YuelTransport.get().send(j.toString());
+            j.put("ckind", cv == null ? 0 : cv.kind);
+            j.put("cname", cv == null ? selfName() : cv.name);
+            // 全通道发送：UDP 广播 + 所有已知对端单播 + 蓝牙链路；不再只打一个可能过期的 IP
+            String packet = j.toString();
+            db.savePacket(mid, packet);
+            YuelTransport.get().send(packet);
         } catch (Exception e) { return false; }
         YuelBus.get().post("message");
         return true;
     }
+
+    /** 未确认送达的包按 3s 周期幂等重发；序号写在密文里，对端防重放窗口自动去重 */
+    public synchronized int retryUndelivered() {
+        if (c == null) return 0;
+        long since = System.currentTimeMillis() - 10 * 60 * 1000L;
+        android.database.Cursor cu = db.undelivered(since);
+        int n = 0;
+        java.util.List<String> packets = new java.util.ArrayList<>();
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        try {
+            while (cu.moveToNext()) { ids.add(cu.getString(0)); packets.add(cu.getString(2)); }
+        } finally { cu.close(); }
+        for (int i = 0; i < packets.size(); i++) {
+            YuelTransport.get().send(packets.get(i));
+            db.markAttempt(ids.get(i));
+            n++;
+        }
+        return n;
+    }
+
     private String insertMessage(String convId, String fromId, String fromName, String body,
                                long ts, int mine, int type) {
         String id = "m_" + YuelDb.newId();
@@ -160,13 +184,16 @@ public final class YuelRepo {
         } finally { cu.close(); }
     }
 
-    /** 网络收包统一入口（Transport 线程调用） */
+    /** 网络收包统一入口（UDP / TCP / 蓝牙线程共用），自带对端 IP 自愈与 ack。 */
     public void onPacket(String json, String ip) {
         try {
             JSONObject j = new JSONObject(json);
             String t = j.optString("t", "");
             String from = j.optString("from", "");
-            if (from.equals(selfId())) return; // 忽略本机广播回环
+            if (from.equals(selfId())) return; // 忽略本机回环
+            // 任意包都刷新对端 IP：WiFi 重连/换 IP 后无需等 HELLO 即可自愈
+            if (!from.isEmpty() && ip != null && !ip.isEmpty() && !ip.startsWith("bt:"))
+                refreshPeerIp(from, j.optString("name", ""), ip);
             if ("hello".equals(t)) {
                 String pid = j.optString("id", "");
                 if (pid.isEmpty()) return;
@@ -179,18 +206,26 @@ public final class YuelRepo {
                 return;
             }
             if ("msg".equals(t)) {
-                // 共享协议密钥 + 按发送者独立防重放窗口，跨设备消息不再被密钥不一致丢弃
                 String plain = YecCrypto.openLan(c, "msg", "broadcast", from, j.optString("c", ""));
-                if (plain == null) return; // 篡改/重放/跨域 fail-closed
+                String pid = j.optString("pid", "");
+                if (plain == null) {
+                    // 幂等重发命中重复窗口：只补 ack，不再插入消息
+                    if (YecCrypto.lastLanOpen() == YecCrypto.OPEN_DUP && !pid.isEmpty())
+                        YuelTransport.get().sendAck(from, pid, ip);
+                    return;
+                }
                 String cid = j.optString("conv", "");
-                YuelModels.Conv cv = conv(cid);
                 String name = j.optString("name", "YUEL 用户");
+                int kind = j.optInt("ckind", 0);
+                YuelModels.Conv cv = conv(cid);
                 if (cv == null || (cv.kind == 0 && !from.equals(cv.peerId)))
-                    cid = findOrCreateConv(from, name, 0);
+                    cid = ensureConv(cid, name, kind, from);
                 insertMessage(cid, from, name, plain,
                         j.optLong("ts", System.currentTimeMillis()), 0, j.optInt("type", 0));
-                touchConv(cid, plain, 1);
-                YuelTransport.get().sendAck(from, j.optString("pid", ""), ip);
+                boolean open = cid.equals(activeConv());
+                touchConv(cid, plain, open ? 0 : 1);
+                if (open) clearBadge(cid);
+                if (!pid.isEmpty()) YuelTransport.get().sendAck(from, pid, ip);
                 com.yuel.app.net.YuelNotify.show(c, cid, name, plain);
                 YuelBus.get().post("message");
                 return;
@@ -198,18 +233,47 @@ public final class YuelRepo {
             if ("ack".equals(t)) {
                 String pid = j.optString("id", "");
                 if (!pid.isEmpty() && j.optString("to", "").equals(selfId())) {
-                    db.exec("UPDATE messages SET delivered=1 WHERE id=?", pid);
+                    db.exec("UPDATE messages SET delivered=1 WHERE id=? AND mine=1", pid);
                     YuelTransport.get().onAckReceived();
                     YuelBus.get().post("message");
                 }
             }
         } catch (Exception ignored) {}
     }
+
+    private void refreshPeerIp(String id, String name, String ip) {
+        if (id.isEmpty() || ip == null || ip.isEmpty()) return;
+        android.database.Cursor c0 = db.raw("SELECT ip FROM peers WHERE id=?", new String[]{id});
+        String old = null;
+        try { if (c0.moveToFirst()) old = c0.getString(0); } finally { c0.close(); }
+        if (ip.equals(old)) return;
+        ContentValues v = new ContentValues();
+        v.put("id", id); v.put("name", name.isEmpty() ? id : name);
+        v.put("ip", ip); v.put("last_seen", System.currentTimeMillis());
+        db.put("peers", v);
+        YuelBus.get().post("peer");
+    }
+
+    /** 收到对端会话标识但本地没有时，按对端声明的类型重建同一个 conv id */
+    public String ensureConv(String cid, String name, int kind, String peerId) {
+        if (cid == null || cid.isEmpty()) return findOrCreateConv(peerId, name, kind);
+        YuelModels.Conv cv = conv(cid);
+        if (cv != null) return cv.id;
+        ContentValues v = new ContentValues();
+        v.put("id", cid); v.put("name", name); v.put("summary", ""); v.put("time", "");
+        v.put("avatar", (int) (Math.random() * 6)); v.put("badge", 0); v.put("pinned", 0);
+        v.put("kind", kind); v.put("peer_id", kind == 0 ? peerId : "");
+        v.put("updated", System.currentTimeMillis());
+        db.put("conversations", v);
+        YuelBus.get().post("conversation");
+        return cid;
+    }
+
     public void onFileReceived(String display, String path, String ip) {
         String cid = findOrCreateConv("u_filehelper", "文件传输助手", 0);
         insertMessage(cid, "peer", "局域网对端", display + " → " + path,
                 System.currentTimeMillis(), 0, 3);
-        touchConv(cid, display, 1);
+        touchConv(cid, display, activeConv().equals(cid) ? 0 : 1);
         YuelBus.get().post("file");
     }
 

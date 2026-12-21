@@ -84,12 +84,23 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         show(0);
         tintNav(tabIds[0]);
         YuelBus.get().register(this);
+        java.util.List<String> need = new java.util.ArrayList<>();
         if (Build.VERSION.SDK_INT >= 33
                 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED)
-            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 93);
+                    != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (Build.VERSION.SDK_INT >= 31
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
+                    != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.BLUETOOTH_CONNECT);
+        if (!need.isEmpty())
+            ActivityCompat.requestPermissions(this, need.toArray(new String[0]), 93);
     }
 
+    @Override public void onRequestPermissionsResult(int r, String[] p, int[] g) {
+        super.onRequestPermissionsResult(r, p, g);
+        if (r == 93 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) {
+            try { com.yuel.app.net.YuelBt.get().start(this); } catch (Throwable ignored) {}
+        }
+    }
     @Override protected void onDestroy() { YuelBus.get().unregister(this); super.onDestroy(); }
 
     @Override public void onDataChanged(String reason) {

@@ -74,6 +74,8 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             case "accounts": return "切换账号";
             case "qqshow": return "创建 QQ 秀";
             case "feed": return "朋友圈 / 动态流";
+            case "diagnostics": return "链路诊断";
+            case "scans": return "扫码记录";
             case "settings": return "设置";
             default: return feature;
         }
@@ -103,6 +105,8 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             case "accounts": accounts(); break;
             case "qqshow": qqshow(); break;
             case "feed": feed(); break;
+            case "diagnostics": diagnostics(); break;
+            case "scans": scans(); break;
             case "settings": startActivity(new Intent(this, SettingsActivity.class)); finish(); break;
             default: box.addView(UiKit.text(this, "未知功能", 14, UiKit.sub(), false));
         }
@@ -389,6 +393,9 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         c.addView(UiKit.text(this, "接收 " + t.packetsReceived() + " 包 / " + t.bytesReceived() + " B", 13, UiKit.sub(), false));
         c.addView(UiKit.text(this, "已发现对端 " + r.db().peers().size() + " 台", 13, UiKit.sub(), false));
         c.addView(UiKit.text(this, t.status(), 11, UiKit.sub(), false));
+        c.addView(UiKit.text(this, YuelTransport.get().udpState().equals("监听中")
+                ? "UDP 监听正常" : "UDP 监听重连中（自动恢复）", 11, UiKit.sub(), false));
+        c.addView(UiKit.text(this, com.yuel.app.net.YuelBt.get().status(), 11, UiKit.sub(), false));
         box.addView(c);
         card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
             x.addView(btn("立即刷新发现", UiKit.brand(), new View.OnClickListener() {
@@ -588,6 +595,70 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             }));
             c.addView(l); box.addView(c);
         }
+    }
+
+    /** 链路诊断：把收发不对称、ack、重发、蓝牙、两系统自检全部摊开可查 */
+    private void diagnostics() {
+        final YuelRepo r = YuelRepo.get(this);
+        final YuelTransport t = YuelTransport.get();
+        LinearLayout c = UiKit.card(this);
+        c.addView(UiKit.text(this, "局域网 / 蓝牙链路", 15, UiKit.text(), true));
+        c.addView(UiKit.text(this, t.status(), 11, UiKit.sub(), false));
+        c.addView(UiKit.text(this, com.yuel.app.net.YuelBt.get().status(), 11, UiKit.sub(), false));
+        c.addView(UiKit.text(this, "本端身份 " + r.selfId() + " · 昵称 " + r.selfName(), 11, UiKit.sub(), false));
+        for (YuelModels.Peer p : r.db().peers())
+            c.addView(UiKit.text(this, "对端 " + p.name + " · " + p.id + " · " + p.ip, 11, UiKit.sub(), false));
+        if (r.db().peers().isEmpty())
+            c.addView(UiKit.text(this, "未发现对端：两台设备同 WiFi 或蓝牙配对后均打开 YUEL", 11, UiKit.sub(), false));
+        box.addView(c);
+        LinearLayout m = UiKit.card(this);
+        m.addView(UiKit.text(this, "消息送达与重发", 15, UiKit.text(), true));
+        android.database.Cursor u = r.db().raw(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN delivered=1 THEN 1 ELSE 0 END),0),"
+                + " COALESCE(SUM(COALESCE(attempts,0)),0) FROM messages WHERE mine=1", null);
+        try { if (u.moveToFirst()) {
+            m.addView(UiKit.text(this, "本端发出 " + u.getInt(0) + " 条 · 已送达 " + u.getInt(1)
+                    + " 条 · 累计重发 " + u.getInt(2) + " 次", 12, UiKit.sub(), false));
+        } } finally { u.close(); }
+        m.addView(UiKit.text(this, com.yuel.app.core.yec.YecCrypto.status(), 11, UiKit.sub(), false));
+        m.addView(UiKit.text(this, "ack 发 " + t.acksSent() + " / 收 " + t.acksReceived(), 11, UiKit.sub(), false));
+        box.addView(m);
+        LinearLayout sys = UiKit.card(this);
+        sys.addView(UiKit.text(this, "两个核心系统", 15, UiKit.text(), true));
+        com.yuel.app.core.yec.Yec.Result res = com.yuel.app.core.yec.Yec.selfTest(this);
+        sys.addView(UiKit.text(this, "YEC/1 " + res.brief(), 12, UiKit.sub(), false));
+        sys.addView(UiKit.text(this, com.yuel.app.core.yus.YuShield.status(this), 12, UiKit.sub(), false));
+        box.addView(sys);
+        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
+            x.addView(btn("立即重发未送达包", UiKit.brand(), new View.OnClickListener() {
+                @Override public void onClick(View v) { toast("已重发 " + r.retryUndelivered() + " 个包"); }
+            }));
+            x.addView(btn("刷新发现 / 蓝牙重连", UiKit.green(), new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    YuelTransport.get().sendHello(true, null);
+                    com.yuel.app.net.YuelBt.get().sendHello();
+                    render(); toast("已广播发现包");
+                }
+            }));
+        }});
+    }
+
+    private void scans() {
+        LinearLayout c = UiKit.card(this);
+        c.addView(UiKit.text(this, "扫码记录（真实 scans 表）", 15, UiKit.text(), true));
+        android.database.Cursor cu = YuelRepo.get(this).db().scans();
+        int n = 0;
+        try {
+            while (cu.moveToNext()) {
+                String when = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(cu.getLong(3)));
+                c.addView(UiKit.text(this, when + "  " + cu.getString(1) + "  " + cu.getString(2)
+                        + "
+" + cu.getString(0), 12, UiKit.sub(), false));
+                n++;
+            }
+        } finally { cu.close(); }
+        if (n == 0) c.addView(UiKit.text(this, "暂无扫码记录", 12, UiKit.sub(), false));
+        box.addView(c);
     }
 
     private void toast(String s) { try { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {} }

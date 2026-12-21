@@ -31,6 +31,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         convId = getIntent().getStringExtra("conv");
         if (convId == null) convId = "";
         YuelRepo.get(this).clearBadge(convId);
+        YuelRepo.setActiveConv(convId);
         YuelModels.Conv c = YuelRepo.get(this).conv(convId);
         ((TextView) findViewById(R.id.chat_title)).setText(c == null ? "会话" : c.name);
         findViewById(R.id.btn_back).setOnClickListener(new View.OnClickListener() {
@@ -63,7 +64,13 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             if (e != null) input.setText(input.getText().toString() + e);
         }
     }
-    @Override protected void onDestroy() { YuelBus.get().unregister(this); super.onDestroy(); }
+    @Override protected void onResume() {
+        super.onResume();
+        YuelRepo.setActiveConv(convId);
+        YuelRepo.get(this).clearBadge(convId); // 已读即清红标，并广播刷新会话列表
+    }
+    @Override protected void onPause() { YuelRepo.setActiveConv(""); super.onPause(); }
+    @Override protected void onDestroy() { YuelRepo.setActiveConv(""); YuelBus.get().unregister(this); super.onDestroy(); }
     @Override public void onDataChanged(String reason) { render(); }
 
     protected void render() {

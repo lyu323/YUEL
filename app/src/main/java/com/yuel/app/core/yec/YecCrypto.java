@@ -9,7 +9,7 @@ import java.util.Map;
 /** YEC 加密门面：本地封装 / 局域网跨设备封装 / 单调序号 / 按对端独立防重放窗口。 */
 public final class YecCrypto {
     private static volatile long sealed = 0, opened = 0, rejected = 0;
-    private static volatile long lanSealed = 0, lanOpened = 0, lanRejected = 0;
+    private static volatile long lanSealed = 0, lanOpened = 0, lanRejected = 0, lanDuplicates = 0;
     private static volatile long seq = 0;
     private static final String PREF = "yuel_yec_seq", K_SEQ = "seq";
 
@@ -57,11 +57,19 @@ public final class YecCrypto {
         lanSealed++; sealed++; YecMetrics.get().event();
         return t;
     }
+    public static final int OPEN_FAIL = 0, OPEN_OK = 1, OPEN_DUP = 2;
+    private static volatile int lastLanOpen = OPEN_FAIL;
+    public static int lastLanOpen() { return lastLanOpen; }
+
     public static synchronized String openLan(Context c, String domain, String from, String to, String token) {
         long s = YecCipher.openSeq(domain, YecKeyVault.lanKey(), from, to, token);
-        if (s < 0 || !windowFor(domain + "|" + from).accept(s)) {
-            lanRejected++; rejected++; return null;
-        }
+        YecReplayWindow w = windowFor(domain + "|" + from);
+        int st = s < 0 ? OPEN_FAIL : w.inspect(s);
+        if (st == OPEN_OK) w.accept(s);          // 提交窗口
+        else if (st == OPEN_DUP) { lanDuplicates++; lanRejected++; }
+        else { lanRejected++; rejected++; }
+        lastLanOpen = st;
+        if (st != OPEN_OK) return null;
         lanOpened++; opened++; YecMetrics.get().event();
         return YecCipher.lastOpen();
     }
@@ -80,12 +88,13 @@ public final class YecCrypto {
     public static long lanSealed() { return lanSealed; }
     public static long lanOpened() { return lanOpened; }
     public static long lanRejected() { return lanRejected; }
+    public static long lanDuplicates() { return lanDuplicates; }
     public static int lanWindows() { synchronized (WINDOWS) { return WINDOWS.size(); } }
     /** 供组件注册/自检使用的独立窗口，绝不污染运行时防重放 */
     public static YecReplayWindow window() { return new YecReplayWindow(); }
     public static String status() {
         return "YecCrypto · 封装 " + sealed + " / 解封 " + opened + " / 拒绝 " + rejected
                 + " · 局域网封装 " + lanSealed + " / 解封 " + lanOpened + " / 拒绝 " + lanRejected
-                + " · 防重放窗口 " + lanWindows() + " 路";
+                + " · 防重放窗口 " + lanWindows() + " 路 · 幂等重发 " + lanDuplicates();
     }
 }

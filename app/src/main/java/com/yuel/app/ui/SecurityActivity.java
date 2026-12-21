@@ -32,7 +32,7 @@ public final class SecurityActivity extends AppCompatActivity {
                         + "\n自检结论：" + res.brief()
                         + "\n" + YecStabilityGuard.status()
                         + "\n" + com.yuel.app.net.YuelTransport.get().status()
-                        + "\n数据源：SQLite 7 表 · 事件 " + com.yuel.app.data.YuelBus.get().events(),
+                        + "\n数据源：SQLite 11 表 · 事件 " + com.yuel.app.data.YuelBus.get().events(),
                 res.allPass() ? YuShieldPolicy.levelColor(YuShieldPolicy.LEVEL_SAFE)
                         : YuShieldPolicy.levelColor(YuShieldPolicy.LEVEL_NOTICE)));
         YuShieldReport r = YuShield.report(this);
@@ -40,7 +40,7 @@ public final class SecurityActivity extends AppCompatActivity {
             list.addView(UiKit.reportCard(this, it.title, it.detail,
                     YuShieldPolicy.levelColor(it.level)));
         }
-        TextView v = UiKit.text(this, "YUEL 1.0.0 · " + Yec.SIGNATURE + " · " + YuShield.SIGNATURE,
+        TextView v = UiKit.text(this, "YUEL 2.3.0 · " + Yec.SIGNATURE + " · " + YuShield.SIGNATURE,
                 12, UiKit.SUB, false);
         v.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 8), 0, UiKit.dp(this, 20));
         list.addView(v);

@@ -13,7 +13,7 @@ import java.util.UUID;
 /** YUEL 2.0.0 真实持久化：7 张 SQLite 表 + 首次启动落库初始数据。 */
 public final class YuelDb extends SQLiteOpenHelper {
     public static final String NAME = "yuel.db";
-    public static final int VER = 3;
+    public static final int VER = 4;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -26,7 +26,7 @@ public final class YuelDb extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE conversations(id TEXT PRIMARY KEY, name TEXT, summary TEXT, time TEXT, avatar INTEGER, badge INTEGER, pinned INTEGER, kind INTEGER, peer_id TEXT, updated INTEGER)");
         d.execSQL("CREATE TABLE contacts(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, online INTEGER, letter TEXT)");
-        d.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, conv_id TEXT, from_id TEXT, from_name TEXT, body TEXT, ts INTEGER, mine INTEGER, type INTEGER, delivered INTEGER DEFAULT 0)");
+        d.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, conv_id TEXT, from_id TEXT, from_name TEXT, body TEXT, ts INTEGER, mine INTEGER, type INTEGER, delivered INTEGER DEFAULT 0, packet TEXT, attempts INTEGER DEFAULT 0)");
         d.execSQL("CREATE TABLE moments(id TEXT PRIMARY KEY, author TEXT, text TEXT, image INTEGER, likes INTEGER, ts INTEGER)");
         d.execSQL("CREATE TABLE wallet(id TEXT PRIMARY KEY, title TEXT, amount REAL, ts INTEGER, note TEXT)");
         d.execSQL("CREATE TABLE peers(id TEXT PRIMARY KEY, name TEXT, ip TEXT, last_seen INTEGER)");
@@ -34,6 +34,7 @@ public final class YuelDb extends SQLiteOpenHelper {
         d.execSQL("CREATE TABLE favorites(id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, title TEXT, content TEXT, ts INTEGER)");
         d.execSQL("CREATE TABLE cards(id TEXT PRIMARY KEY, title TEXT, no TEXT, note TEXT, ts INTEGER)");
         d.execSQL("CREATE TABLE accounts(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, active INTEGER, ts INTEGER)");
+        d.execSQL("CREATE TABLE scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
         seed(d);
     }
     @Override public void onUpgrade(SQLiteDatabase d, int a, int b) {
@@ -42,6 +43,9 @@ public final class YuelDb extends SQLiteOpenHelper {
             d.execSQL("CREATE TABLE IF NOT EXISTS favorites(id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, title TEXT, content TEXT, ts INTEGER)");
             d.execSQL("CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, title TEXT, no TEXT, note TEXT, ts INTEGER)");
             d.execSQL("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, active INTEGER, ts INTEGER)");
+        }
+        if (a < 2) {
+            d.execSQL("CREATE TABLE IF NOT EXISTS scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
         }
         if (a < 3) {
             // 2.2.0：精准清除 1.x/2.x 的本地演示行，保留用户自己产生的真实数据
@@ -59,6 +63,11 @@ public final class YuelDb extends SQLiteOpenHelper {
             String aid = "";
             try { if (cu.moveToFirst()) aid = cu.getString(0); } finally { cu.close(); }
             if (!aid.isEmpty()) setRaw(d, "yuel_id", aid);
+        }
+        if (a < 4) {
+            try { d.execSQL("ALTER TABLE messages ADD COLUMN packet TEXT"); } catch (Exception ignored) {}
+            try { d.execSQL("ALTER TABLE messages ADD COLUMN attempts INTEGER DEFAULT 0"); } catch (Exception ignored) {}
+            d.execSQL("CREATE TABLE IF NOT EXISTS scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
         }
     }
 
@@ -189,6 +198,29 @@ public final class YuelDb extends SQLiteOpenHelper {
         } finally { c.close(); }
         return out;
     }
+    /** 未确认送达、仍在重试窗口内的本端消息包（含原始 JSON，供幂等重发） */
+    public synchronized Cursor undelivered(long since) {
+        return raw("SELECT id,conv_id,packet,COALESCE(attempts,0) FROM messages"
+                + " WHERE mine=1 AND COALESCE(delivered,0)=0 AND packet IS NOT NULL"
+                + " AND ts>=? AND COALESCE(attempts,0)<8 ORDER BY ts ASC LIMIT 30",
+                new String[]{String.valueOf(since)});
+    }
+    public synchronized void markAttempt(String id) {
+        exec("UPDATE messages SET attempts=COALESCE(attempts,0)+1 WHERE id=?", id);
+    }
+    public synchronized void savePacket(String id, String packet) {
+        exec("UPDATE messages SET packet=? WHERE id=?", packet, id);
+    }
+    public synchronized void addScan(String content, String kind, String result) {
+        ContentValues v = new ContentValues();
+        v.put("id", "s_" + newId()); v.put("content", content);
+        v.put("kind", kind); v.put("result", result); v.put("ts", System.currentTimeMillis());
+        put("scans", v);
+    }
+    public synchronized Cursor scans() {
+        return raw("SELECT content,kind,result,ts FROM scans ORDER BY ts DESC LIMIT 50", null);
+    }
+
     public synchronized List<YuelModels.Favorite> favorites() {
         List<YuelModels.Favorite> out = new ArrayList<>();
         Cursor c = raw("SELECT id,kind,ref_id,title,content,ts FROM favorites ORDER BY ts DESC", null);

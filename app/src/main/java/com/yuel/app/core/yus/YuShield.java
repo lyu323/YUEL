@@ -28,15 +28,18 @@ public final class YuShield {
         r.add("密码学自检（KAT）", "HKDF-SHA256 " + YecCipher.kat() + " · AES-256-GCM " + YecCipher.cipherKat()
                 + "\n分块完整性 " + YecIntegrity.kat() + "\n" + YecIntegrity.status(), safe);
         r.add("域分离与防重放", "域 " + Yec.DOMAINS.length + " 路 · 按对端独立窗口 " + YecCrypto.lanWindows() + " 路"
-                + "\n共享协议密钥跨设备 KAT 已纳入 YEC 自检 · " + YecCrypto.status(), safe);
+                + "\n共享协议密钥跨设备 KAT、三态窗口、幂等重发 KAT 已纳入 YEC 自检 · " + YecCrypto.status(), safe);
         r.add("主密钥与身份", YecKeyVault.status(c), safe);
         r.add("稳定性护栏", YecStabilityGuard.status(), safe);
         r.add("生命周期契约", YecLifecycleContract.status(), safe);
         r.add("系统能力边界", YuShieldBoundary.status(), YuShieldBoundary.rootChannelClosed() ? safe : notice);
         r.add("退出路径守护", "主线程守卫已安装 · 退出清栈 finishAndRemoveTask · CLEAR_TASK 契约", safe);
         r.add("局域网链路与扫码", YuelTransport.get().status()
-                + "\n消息：共享密钥封装 → UDP 定向/广播 → 对端分窗口防重放解封 → ack 送达回执"
-                + "\n扫码：相机 NV21 旋转纠正 + ZXing 多尺度解码 → YUEL:ADD/PAY/JOIN/MSG 协议边界", safe);
+                + "\n消息：共享密钥封装 → UDP 广播/单播 + 蓝牙 RFCOMM 双链路 → 对端分窗口防重放解封"
+                + " → ack 送达回执 → 未确认包 3s 幂等重发"
+                + "\n扫码：相机 NV21 旋转纠正 + ZXing 多尺度解码 → YUEL:ADD/PAY/JOIN/MSG/CARD 协议边界"
+                + " + 扫码记录表 + 二维码保存相册"
+                + "\n钱包：本地账本收支统计 + 收款码/扫码付款 + 流水增删", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
