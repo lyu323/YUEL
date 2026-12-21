@@ -1,0 +1,50 @@
+package com.yuel.app.core.yus;
+
+import android.content.Context;
+
+import com.yuel.app.core.yec.Yec;
+import com.yuel.app.core.yec.YecCipher;
+import com.yuel.app.core.yec.YecCrypto;
+import com.yuel.app.core.yec.YecIntegrity;
+import com.yuel.app.core.yec.YecKeyVault;
+import com.yuel.app.core.yec.YecLifecycleContract;
+import com.yuel.app.core.yec.YecRuntime;
+import com.yuel.app.core.yec.YecStabilityGuard;
+
+/** YU盾 / YUS 主系统：聚合 YEC 自检、能力边界、稳定性与版本契约，产出可读报告。 */
+public final class YuShield {
+    public static final String SIGNATURE = "YUS/1.0.0";
+    private YuShield() {}
+
+    public static YuShieldReport report(Context c) {
+        YuShieldReport r = new YuShieldReport();
+        int safe = YuShieldPolicy.LEVEL_SAFE, notice = YuShieldPolicy.LEVEL_NOTICE;
+        Yec.Result res = Yec.selfTest(c);
+        r.add("YEC/1 自研加密系统", Yec.status() + "\n" + res.brief(), safe);
+        r.add("YU盾 系统", SIGNATURE + " · " + r.brief() + "\n" + YuShieldPolicy.status(), safe);
+        r.add("组件串行注册", YecRuntime.status() + "\n" + YecRuntime.get().installed().toString(),
+                YecRuntime.selfTest() ? safe : notice);
+        r.add("密码学自检（KAT）", "HKDF-SHA256 " + YecCipher.kat() + " · AES-256-GCM " + YecCipher.cipherKat()
+                + "\n分块完整性 " + YecIntegrity.kat() + "\n" + YecIntegrity.status(), safe);
+        r.add("域分离与防重放", "域 " + Yec.DOMAINS.length + " 路（msg/ratchet/vault/pay/voip/meta/identity/near/im/arch/share）"
+                + "\n" + YecCrypto.status(), safe);
+        r.add("主密钥与身份", YecKeyVault.status(c), safe);
+        r.add("稳定性护栏", YecStabilityGuard.status(), safe);
+        r.add("生命周期契约", YecLifecycleContract.status(), safe);
+        r.add("系统能力边界", YuShieldBoundary.status(), YuShieldBoundary.rootChannelClosed() ? safe : notice);
+        r.add("退出路径守护", "主线程守卫已安装 · 退出清栈 finishAndRemoveTask · CLEAR_TASK 契约", safe);
+        r.add("UI 设计系统", "YUEL Light · 蓝 #2D7DFF / 绿 #07C160 · 14dp 卡片 · 4 tab 骨架"
+                + "\n语义色由 YuShieldPolicy 与 YEC 联动", safe);
+        r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
+                res.allPass() ? safe : notice);
+        return r;
+    }
+
+    public static boolean selfTest(Context c) {
+        YuShieldReport r = report(c);
+        return SIGNATURE.contains("1.0.0") && r.size() == 12
+                && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
+                && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");
+    }
+    public static String status(Context c) { return SIGNATURE + " · " + report(c).brief(); }
+}

@@ -1,0 +1,110 @@
+name: build-yuel
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: yuel-gradle-${{ hashFiles('**/*.gradle', '**/gradle.properties') }}
+          restore-keys: yuel-gradle-
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: 安装 SDK 与 Gradle
+        run: |
+          set -e
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          curl -sSL --retry 3 -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.2-bin.zip
+          unzip -q /tmp/gradle.zip -d /opt
+          echo "GRADLE=/opt/gradle-8.2/bin/gradle" >> $GITHUB_ENV
+          /opt/gradle-8.2/bin/gradle --version | head -6
+      - name: 生成发布签名
+        run: |
+          set -e
+          mkdir -p signing
+          keytool -genkeypair -v -keystore signing/yuel.jks -alias yuel -keyalg RSA -keysize 2048 \
+            -validity 10000 -storepass yuel2026 -keypass yuel2026 \
+            -dname "CN=YUEL, OU=YUEL, O=YUEL, L=Guigang, ST=Guangxi, C=CN" 2>&1 | tail -2
+      - name: 编译 YUEL APK
+        run: |
+          set -e
+          set -o pipefail
+          # 镜像/官方仓库瞬时 502/429 时重试一次，避免网络抖动误判为源码错误
+          $GRADLE assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log || {
+            echo "== 依赖下载抖动，20s 后重试 ==" | tee -a build.log
+            sleep 20
+            $GRADLE assembleRelease --no-daemon --stacktrace 2>&1 | tee -a build.log
+          }
+          echo "== 产物 =="
+          ls -l app/build/outputs/apk/release/
+          cp app/build/outputs/apk/release/app-release.apk YUEL.apk
+          sha256sum YUEL.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose YUEL.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging YUEL.apk | head -4 || true
+          test -s YUEL.apk
+      - name: YUEL 静态审计
+        run: python3 tools/yuel_audit.py
+      - name: 产物自查
+        run: |
+          set -o pipefail
+          python3 - <<'PY' 2>&1 | tee selfcheck.log
+          import zipfile, hashlib
+          p='YUEL.apk'; z=zipfile.ZipFile(p); names=z.namelist()
+          assert 'classes.dex' in names
+          d=b''.join(z.read(n) for n in names if n.endswith('.dex'))
+          keys=['YEC/1.0.0','YUS/1.0.0','yec-lifecycle/1.0.0','yec-stability-v1/1.0.0',
+                'yus-boundary/1.0.0','AES/GCM/NoPadding','HmacSHA256','AndroidKeyStore',
+                'Lcom/yuel/app/core/yec/Yec;','Lcom/yuel/app/core/yec/YecCipher;',
+                'Lcom/yuel/app/core/yec/YecReplayWindow;','Lcom/yuel/app/core/yec/YecKeyVault;',
+                'Lcom/yuel/app/core/yec/YecCrypto;','Lcom/yuel/app/core/yec/YecIntegrity;',
+                'Lcom/yuel/app/core/yec/YecRuntime;','Lcom/yuel/app/core/yus/YuShield;',
+                'Lcom/yuel/app/core/yus/YuShieldPolicy;','Lcom/yuel/app/ui/MainActivity;',
+                'Lcom/yuel/app/ui/ChatActivity;','Lcom/yuel/app/ui/SecurityActivity;',
+                'Lcom/yuel/app/ui/SettingsActivity;','Lcom/yuel/app/ui/UiKit;',
+                'YUEL','2D7DFF']
+          for k in keys:
+              assert k.encode() in d, 'dex 缺常量: '+k
+          # AGP 8 默认短化资源路径（res/-B.png 等），按 PNG IHDR 尺寸核验 5 套密度图标
+          import struct
+          sizes=set()
+          for n in names:
+              if not (n.startswith('res/') and n.endswith('.png')): continue
+              b=z.read(n)
+              if len(b)>=24 and b[:8]==b'\x89PNG\r\n\x1a\n':
+                  sizes.add(struct.unpack('>II', b[16:24]))
+          icon_sizes={(48,48),(72,72),(96,96),(144,144),(192,192)}
+          assert icon_sizes.issubset(sizes), '启动器图标密度不全: %s'%(icon_sizes-sizes)
+          print('dex',len(d),'bytes · 图标尺寸',sorted(icon_sizes),'齐备 · 核心常量齐备')
+          print('SHA256',hashlib.sha256(open(p,'rb').read()).hexdigest())
+          PY
+      - name: 失败日志回传（便于定位）
+        if: failure()
+        run: |
+          set +e
+          { echo "===== build.log ====="; cat build.log 2>/dev/null
+            echo "===== selfcheck.log ====="; cat selfcheck.log 2>/dev/null; } > ci-failure.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f ci-failure.log
+          git diff --quiet --cached || git commit -m "CI 失败日志 [skip ci]"
+          git push origin main || true
+      - name: 提交 APK 回仓库
+        if: always()
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f YUEL.apk
+          git diff --quiet --cached || git commit -m "YUEL 1.0.0 编译产物 [skip ci]"
+          git push origin main || true

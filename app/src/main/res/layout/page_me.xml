@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/bg">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="56dp"
+        android:background="@color/surface">
+        <TextView android:id="@+id/page_title" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:gravity="center"
+            android:textColor="@color/text" android:textSize="18sp" android:textStyle="bold"/>
+        <LinearLayout android:id="@+id/head_right" android:layout_width="wrap_content"
+            android:layout_height="match_parent" android:layout_gravity="end|center_vertical"
+            android:orientation="horizontal" android:paddingEnd="16dp" android:gravity="center_vertical">
+            <ImageView android:id="@+id/btn_search" android:layout_width="26dp" android:layout_height="26dp"
+                android:src="@drawable/ic_search" android:contentDescription="搜索"/>
+            <ImageView android:id="@+id/btn_add" android:layout_width="26dp" android:layout_height="26dp"
+                android:layout_marginStart="14dp" android:src="@drawable/ic_add" android:contentDescription="添加"/>
+        </LinearLayout>
+    </FrameLayout>
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider"/>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+            android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="18dp" android:paddingBottom="24dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="8dp" android:paddingRight="8dp"
+                android:paddingBottom="20dp">
+                <FrameLayout android:layout_width="64dp" android:layout_height="64dp">
+                    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_avatar_0"/>
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+                        android:text="Y" android:textColor="#FFFFFFFF" android:textSize="30sp" android:textStyle="bold"/>
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:orientation="vertical" android:layout_marginStart="16dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="我 / YUEL" android:textColor="@color/text" android:textSize="21sp" android:textStyle="bold"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="YUEL号：024" android:textColor="@color/text_sub" android:textSize="13sp" android:layout_marginTop="4dp"/>
+                </LinearLayout>
+                <ImageView android:id="@+id/btn_qr" android:layout_width="24dp" android:layout_height="24dp"
+                    android:src="@drawable/ic_qr" android:contentDescription="二维码"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/menu_list" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:background="@drawable/bg_group" android:paddingLeft="14dp" android:paddingRight="14dp"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

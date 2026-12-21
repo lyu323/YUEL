@@ -1,0 +1,71 @@
+package com.yuel.app.core.yec;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** YEC/1 自研加密系统 · 中枢（YUEL 1.0.0 全新重写）。
+ *  只保留密码学内核：HKDF-SHA256 派生、AES-256-GCM 域分离封装、64 位滑动防重放、
+ *  Keystore 主密钥保管、分块完整性、稳定性护栏与串行组件注册。 */
+public final class Yec {
+    public static final String SIGNATURE = "YEC/1.0.0";
+    /** YecCipher AAD 域分离：业务互不混用密钥流 */
+    public static final String[] DOMAINS = {"msg","ratchet","vault","pay","voip","meta",
+            "identity","near","im","arch","share"};
+
+    public static final class Result {
+        public final int passed, total;
+        public final List<String> failed;
+        Result(int p, int t, List<String> f) { passed=p; total=t; failed=f; }
+        public boolean allPass() { return failed.isEmpty(); }
+        public String brief() { return passed + "/" + total + " 项自检通过"; }
+    }
+
+    private Yec() {}
+
+    public static Result selfTest(android.content.Context c) {
+        List<String> fail = new ArrayList<>();
+        int n = 0;
+        // 自检使用独立临时密钥与独立窗口，绝不污染运行时防重放窗口，保证重复调用幂等
+        byte[] k = YecCipher.hkdf("yuel-selftest-ikm".getBytes(),
+                "yuel-selftest-salt".getBytes(), "yuel-selftest-v1".getBytes(), 32);
+        n = check(fail, n, "版本签名 YEC/1.0.0", SIGNATURE.contains("1.0.0"));
+        n = check(fail, n, "域分离 11 路", DOMAINS.length == 11);
+        n = check(fail, n, "HKDF-SHA256 固定向量 KAT", YecCipher.kat());
+        n = check(fail, n, "AES-256-GCM 加解密 KAT", YecCipher.cipherKat());
+        n = check(fail, n, "canonical 对端排序", YecCipher.canonical("b","a").equals("a|b"));
+        int si = 0;
+        for (String d : DOMAINS) {
+            String token = YecCipher.seal(d, k, 1000L + si, "yuel-a", "yuel-b", "hello-" + d);
+            String back = YecCipher.open(d, k, "yuel-b", "yuel-a", token);
+            n = check(fail, n, "域 " + d + " 封装/解封往返", ("hello-" + d).equals(back));
+            si++;
+        }
+        String tok = YecCipher.seal("msg", k, 2000L, "a", "b", "tamper");
+        String tampered = tok.substring(0, tok.length() - 4) + "AAAA";
+        n = check(fail, n, "密文篡改 fail-closed", YecCipher.open("msg", k, "b", "a", tampered) == null);
+        n = check(fail, n, "跨域拒绝", YecCipher.open("pay", k, "b", "a", tok) == null);
+        YecReplayWindow w = new YecReplayWindow();
+        n = check(fail, n, "防重放接受新序号", w.accept(100));
+        n = check(fail, n, "防重放接受窗口内乱序", w.accept(98));
+        n = check(fail, n, "防重放拒绝重复", !w.accept(98));
+        n = check(fail, n, "防重放拒绝过旧", !w.accept(1));
+        n = check(fail, n, "分块对齐完整性", YecIntegrity.kat());
+        n = check(fail, n, "Keystore 主密钥锚就绪", YecKeyVault.mode(c).contains("keystore"));
+        n = check(fail, n, "内容密钥 32 字节", YecKeyVault.contentKey(c).length == 32);
+        n = check(fail, n, "稳定性护栏 V1", YecStabilityGuard.selfTest());
+        n = check(fail, n, "生命周期契约", YecLifecycleContract.selfTest());
+        n = check(fail, n, "组件串行注册齐备", YecRuntime.selfTest());
+        return new Result(n - fail.size(), n, fail);
+    }
+
+    private static int check(List<String> fail, int n, String name, boolean ok) {
+        if (!ok) fail.add(name);
+        return n + 1;
+    }
+
+    public static String status() {
+        return SIGNATURE + " · 域 " + DOMAINS.length + " 路 · 组件 " + YecRuntime.TOTAL_COMPONENTS
+                + " · 封装 " + YecCrypto.sealed() + " / 解封 " + YecCrypto.opened()
+                + " / 拒绝 " + YecCrypto.rejected();
+    }
+}

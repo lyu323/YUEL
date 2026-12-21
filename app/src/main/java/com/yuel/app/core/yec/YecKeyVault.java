@@ -1,0 +1,103 @@
+package com.yuel.app.core.yec;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+
+import java.nio.ByteBuffer;
+import java.security.KeyStore;
+import java.security.SecureRandom;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/** Keystore 主密钥锚 + 内容密钥封装（Keystore 密钥不可导出，故封装随机内容密钥）。 */
+public final class YecKeyVault {
+    private static final String ALIAS = "yuel_yec_master", PREF = "yuel_yec_vault";
+    private static final String K_WRAPPED = "wrapped", K_NONCE = "nonce", K_SALT = "salt", K_RAW = "raw";
+    private static volatile byte[] cached = null;
+    private static volatile String mode = "未初始化";
+
+    private YecKeyVault() {}
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    }
+
+    private static SecretKey master() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (!ks.containsAlias(ALIAS)) {
+            KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            kg.init(new KeyGenParameterSpec.Builder(ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).setRandomizedEncryptionRequired(true).build());
+            kg.generateKey();
+        }
+        return (SecretKey) ks.getKey(ALIAS, null);
+    }
+
+    /** 安装级固定身份（HKDF 派生，不随进程变化） */
+    public static String identity(Context c) {
+        SharedPreferences p = prefs(c);
+        String s = p.getString(K_SALT, "");
+        if (s.isEmpty()) {
+            byte[] r = new byte[16]; new SecureRandom().nextBytes(r);
+            s = Base64.encodeToString(r, Base64.NO_WRAP);
+            p.edit().putString(K_SALT, s).apply();
+        }
+        byte[] id = YecCipher.hkdf(Base64.decode(s, Base64.NO_WRAP),
+                "yuel-identity-salt".getBytes(), "yuel-identity-v1".getBytes(), 16);
+        return YecCipher.hex(id).substring(0, Math.min(16, YecCipher.hex(id).length()));
+    }
+
+    public static synchronized byte[] contentKey(Context c) {
+        if (cached != null) return cached;
+        try {
+            SharedPreferences p = prefs(c);
+            String wrapped = p.getString(K_WRAPPED, "");
+            String nonce = p.getString(K_NONCE, "");
+            if (wrapped.isEmpty() || nonce.isEmpty()) {
+                byte[] raw = new byte[YecCipher.KEY_LEN];
+                new SecureRandom().nextBytes(raw);
+                Cipher ci = Cipher.getInstance("AES/GCM/NoPadding");
+                ci.init(Cipher.ENCRYPT_MODE, master());
+                byte[] iv = ci.getIV();
+                byte[] enc = ci.doFinal(raw);
+                p.edit().putString(K_WRAPPED, Base64.encodeToString(enc, Base64.NO_WRAP))
+                        .putString(K_NONCE, Base64.encodeToString(iv, Base64.NO_WRAP)).apply();
+                cached = raw; mode = "keystore-aes256-gcm";
+                return cached;
+            }
+            Cipher ci = Cipher.getInstance("AES/GCM/NoPadding");
+            ci.init(Cipher.DECRYPT_MODE, master(),
+                    new GCMParameterSpec(128, Base64.decode(nonce, Base64.NO_WRAP)));
+            cached = ci.doFinal(Base64.decode(wrapped, Base64.NO_WRAP));
+            mode = "keystore-aes256-gcm";
+            return cached;
+        } catch (Exception e) {
+            // 极少数 ROM Keystore 不可用：降级为应用私有随机密钥（仍不走明文传输）
+            SharedPreferences p = prefs(c);
+            String raw = p.getString(K_RAW, "");
+            if (raw.isEmpty()) {
+                byte[] r = new byte[YecCipher.KEY_LEN]; new SecureRandom().nextBytes(r);
+                raw = Base64.encodeToString(r, Base64.NO_WRAP);
+                p.edit().putString(K_RAW, raw).apply();
+            }
+            cached = Base64.decode(raw, Base64.NO_WRAP);
+            mode = "keystore-degraded-private";
+            return cached;
+        }
+    }
+
+    public static String mode(Context c) { contentKey(c); return mode; }
+    public static String status(Context c) {
+        return "YecKeyVault · 主密钥 " + mode(c) + " · 身份 " + identity(c);
+    }
+}

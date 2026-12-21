@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="page_pad">16dp</dimen>
+    <dimen name="card_radius">14dp</dimen>
+    <dimen name="row_h">64dp</dimen>
+    <dimen name="text_title">18sp</dimen>
+    <dimen name="text_body">15sp</dimen>
+    <dimen name="text_sub">12sp</dimen>
+</resources>

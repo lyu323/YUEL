@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/bg">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="56dp" android:background="@color/surface">
+        <ImageView android:id="@+id/btn_back" android:layout_width="28dp" android:layout_height="28dp"
+            android:layout_gravity="start|center_vertical" android:layout_marginStart="16dp"
+            android:src="@drawable/ic_back" android:contentDescription="返回"/>
+        <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+            android:text="安全中心" android:textColor="@color/text" android:textSize="18sp" android:textStyle="bold"/>
+    </FrameLayout>
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider"/>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none">
+        <LinearLayout android:id="@+id/report_list" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="12dp"/>
+    </ScrollView>
+</LinearLayout>
