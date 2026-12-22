@@ -28,6 +28,7 @@ import com.yuel.app.data.YuelBus;
 import com.yuel.app.data.YuelDb;
 import com.yuel.app.data.YuelModels;
 import com.yuel.app.data.YuelRepo;
+import com.yuel.app.data.YuelStorage;
 import com.yuel.app.net.YuelTransport;
 
 import java.text.SimpleDateFormat;
@@ -36,13 +37,16 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** YUEL 2.7.0 全功能页：所有抽屉/菜单入口都落真实数据或真实系统能力。 */
+/** YUEL 2.8.0 全功能页：所有抽屉/菜单入口都落真实数据或真实系统能力。 */
 public final class FeatureActivity extends Activity implements YuelBus.Listener {
     public static final String KEY = "feature";
     private String feature;
     private LinearLayout box;
     private int albumTab = 0, favTab = 0, emojiTab = 0;
-    private String albumBucket = "", emojiQuery = "";
+    private String albumBucket = "", emojiQuery = "", dressQuery = "";
+    private int dressCat = 0;
+    private LinearLayout dressBody;
+    private final TextView[] dressChipViews = new TextView[5];
     private LinearLayout emojiBody;
     private EditText emojiSearchInput;
     private final TextView[] emojiChipViews = new TextView[EMOJI_CATS.length];
@@ -62,8 +66,8 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         back.setLayoutParams(new LinearLayout.LayoutParams(dd(24), dd(24)));
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { finish(); } });
         top.addView(back);
-        boolean emojiPage = "emoji".equals(feature);
-        TextView head = UiKit.text(this, title(), emojiPage ? 24 : 18, UiKit.text(), true);
+        boolean emojiPage = "emoji".equals(feature), dressPage = "dress".equals(feature);
+        TextView head = UiKit.text(this, title(), emojiPage ? 24 : dressPage ? 20 : 18, UiKit.text(), true);
         head.setGravity(emojiPage ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, -2, 1f);
         if (emojiPage) hp.leftMargin = dd(12);
@@ -77,9 +81,13 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             top.addView(manage);
         } else {
             ImageView action = new ImageView(this);
-            action.setImageResource(R.drawable.ic_more);
+            action.setImageResource(dressPage ? R.drawable.ic_search : R.drawable.ic_more);
             action.setLayoutParams(new LinearLayout.LayoutParams(dd(22), dd(22)));
-            action.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { render(); } });
+            action.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if ("dress".equals(feature)) dressSearch(); else render();
+                }
+            });
             top.addView(action);
         }
         root.addView(top, new LinearLayout.LayoutParams(-1, -2));
@@ -163,63 +171,42 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         box.addView(r);
     }
 
-    // ---------- 相册：MediaStore 真实图片 / 视频 / 分组（对应图7） ----------
+    // ---------- 相册：App 私有目录真实图片 / 视频 / 分组（2.8.0 只展示 YUEL 自己的文件） ----------
     private void album() {
         box.addView(segTabs(new String[]{"全部", "图片", "视频"}, albumTab,
                 new Consumer<Integer>() { @Override public void accept(Integer i) {
                     albumTab = i; render();
                 }}));
-        final java.util.List<String> imgPaths = new ArrayList<>();
-        final java.util.List<String> imgNames = new ArrayList<>();
-        final java.util.List<String> buckets = new ArrayList<>();
-        final java.util.List<String> vNames = new ArrayList<>();
-        final java.util.List<String> vDur = new ArrayList<>();
-        try {
-            String sel = albumBucket.isEmpty() ? null
-                    : MediaStore.Images.Media.BUCKET_DISPLAY_NAME + "=?";
-            String[] arg = albumBucket.isEmpty() ? null : new String[]{albumBucket};
-            Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DATA,
-                            MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.BUCKET_DISPLAY_NAME},
-                    sel, arg, MediaStore.Images.Media.DATE_ADDED + " DESC LIMIT 60");
-            if (c != null) {
-                try { while (c.moveToNext()) {
-                    String p = c.getString(1);
-                    if (p == null) continue;
-                    imgPaths.add(p); imgNames.add(c.getString(2) == null ? "图片" : c.getString(2));
-                    String bk = c.getString(3);
-                    if (bk != null && !buckets.contains(bk)) buckets.add(bk);
-                }} finally { c.close(); }
+        final List<YuelStorage.Item> all = YuelStorage.userFiles(this);
+        final List<String> imgPaths = new ArrayList<>();
+        final List<String> imgNames = new ArrayList<>();
+        final List<String> vNames = new ArrayList<>();
+        final List<String> vSub = new ArrayList<>();
+        final List<String> vPaths = new ArrayList<>();
+        for (YuelStorage.Item it : all) {
+            if (!albumBucket.isEmpty() && !albumBucket.equals(it.group)) continue;
+            if (it.kind == YuelStorage.IMG) { imgPaths.add(it.path); imgNames.add(it.name); }
+            else if (it.kind == YuelStorage.VID) {
+                vPaths.add(it.path); vNames.add(it.name); vSub.add(YuelStorage.fmt(it.size));
             }
-        } catch (Throwable ignored) {}
-        try {
-            Cursor c = getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    new String[]{MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
-                            MediaStore.Video.Media.DURATION},
-                    null, null, MediaStore.Video.Media.DATE_ADDED + " DESC LIMIT 12");
-            if (c != null) {
-                try { while (c.moveToNext()) {
-                    vNames.add(c.getString(1) == null ? "视频" : c.getString(1));
-                    long ms = c.getLong(2);
-                    vDur.add(String.format(Locale.CHINA, "%02d:%02d", ms / 60000, (ms / 1000) % 60));
-                }} finally { c.close(); }
-            }
-        } catch (Throwable ignored) {}
+        }
         boolean showImg = albumTab != 2, showVid = albumTab != 1;
-        TextView cap = UiKit.text(this, (albumBucket.isEmpty() ? "最近使用" : albumBucket) + " · 按时间 ↓",
+        TextView cap = UiKit.text(this, (albumBucket.isEmpty() ? "App 相册" : albumBucket) + " · 按时间 ↓",
                 13, UiKit.sub(), false);
         LinearLayout.LayoutParams capp = new LinearLayout.LayoutParams(-2, -2);
         capp.bottomMargin = dd(10); cap.setLayoutParams(capp); box.addView(cap);
         LinearLayout grid = new LinearLayout(this); grid.setOrientation(LinearLayout.VERTICAL);
-        int total = (showImg ? Math.min(imgPaths.size(), 12) : 0) + (showVid ? Math.min(vNames.size(), 3) : 0);
+        int ni = showImg ? Math.min(imgPaths.size(), 12) : 0;
+        int nv = showVid ? Math.min(vNames.size(), 3) : 0;
+        int total = ni + nv;
         LinearLayout line = null;
         for (int i = 0; i < total; i++) {
             if (i % 3 == 0) {
                 line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL);
                 grid.addView(line, new LinearLayout.LayoutParams(-1, -2));
             }
-            final boolean img = i < (showImg ? Math.min(imgPaths.size(), 12) : 0);
-            final int ix = img ? i : i - (showImg ? Math.min(imgPaths.size(), 12) : 0);
+            final boolean img = i < ni;
+            final int ix = img ? i : i - ni;
             android.widget.FrameLayout cell = new android.widget.FrameLayout(this);
             GradientDrawable bgd = rounded(UiKit.surface2(), 12);
             cell.setBackground(bgd);
@@ -239,54 +226,45 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
                 TextView play = UiKit.text(this, "▶", 26, 0xFFFFFFFF, true);
                 play.setGravity(Gravity.CENTER);
                 cell.addView(play, new android.widget.FrameLayout.LayoutParams(-1, -1));
-                TextView dur = UiKit.text(this, vDur.get(ix), 11, 0xFFFFFFFF, true);
+                TextView dur = UiKit.text(this, vSub.get(ix), 11, 0xFFFFFFFF, true);
                 GradientDrawable dg = rounded(0x99000000, 8);
                 dur.setBackground(dg); dur.setPadding(dd(6), dd(3), dd(6), dd(3));
                 android.widget.FrameLayout.LayoutParams dp2 = new android.widget.FrameLayout.LayoutParams(-2, -2);
                 dp2.gravity = Gravity.END | Gravity.BOTTOM; dp2.rightMargin = dd(6); dp2.bottomMargin = dd(6);
                 cell.addView(dur, dp2);
-                final String vn = vNames.get(ix);
+                final String vn = vNames.get(ix), vp = vPaths.get(ix);
                 cell.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { toast(vn + " · " + vDur.get(ix)); }
+                    @Override public void onClick(View v) { imageActions(vp); }
                 });
             }
             line.addView(cell);
         }
         box.addView(grid);
-        if (total == 0) box.addView(UiKit.text(this, "本机暂无媒体文件，拍张照或传输文件后即可看到", 12, UiKit.sub(), false));
+        if (total == 0) box.addView(UiKit.text(this, "YUEL 暂无图片，聊天里选图发送或接收文件后即可看到", 12, UiKit.sub(), false));
         box.addView(UiKit.gap(this, 8));
 
-        // 相册分组：真实 BUCKET 统计
+        // 相册分组：App 私有目录真实计数（不读 MediaStore）
         LinearLayout albumCard = surfaceCard();
         albumCard.addView(UiKit.text(this, "相册", 15, UiKit.text(), true));
         java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
-        try {
-            Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    new String[]{MediaStore.Images.Media.BUCKET_DISPLAY_NAME}, null, null, null);
-            if (c != null) {
-                try { while (c.moveToNext()) {
-                    String b = c.getString(0); if (b == null || b.isEmpty()) b = "其他";
-                    Integer n = counts.get(b); counts.put(b, n == null ? 1 : n + 1);
-                }} finally { c.close(); }
-            }
-        } catch (Throwable ignored) {}
-        if (counts.isEmpty()) albumCard.addView(UiKit.text(this, "暂无相册分组", 12, UiKit.sub(), false));
+        for (String g : YuelStorage.groups(all)) counts.put(g, YuelStorage.byGroup(all, g).size());
+        if (counts.isEmpty()) albumCard.addView(UiKit.text(this, "暂无 App 相册分组", 12, UiKit.sub(), false));
         int shown = 0;
         for (java.util.Map.Entry<String, Integer> e : counts.entrySet()) {
             if (shown++ >= 4) break;
-            final String b = e.getKey();
+            final String b2 = e.getKey();
             LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
             r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, dd(8), 0, dd(8));
             r.addView(colorBadge("▧", 0xFF5B9BFF, 40));
             LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
             mp.leftMargin = dd(12); mid.setLayoutParams(mp);
-            mid.addView(UiKit.text(this, b, 14, UiKit.text(), true));
-            mid.addView(UiKit.text(this, e.getValue() + " 张 · 本机真实媒体", 11, UiKit.sub(), false));
+            mid.addView(UiKit.text(this, b2, 14, UiKit.text(), true));
+            mid.addView(UiKit.text(this, e.getValue() + " 个 · App 私有文件", 11, UiKit.sub(), false));
             r.addView(mid);
-            TextView go = UiKit.text(this, "›", 20, UiKit.sub(), false); r.addView(go);
+            r.addView(UiKit.text(this, "›", 20, UiKit.sub(), false));
             r.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { albumBucket = b; albumTab = 1; render(); }
+                @Override public void onClick(View v) { albumBucket = b2; albumTab = 1; render(); }
             });
             albumCard.addView(r);
         }
@@ -298,13 +276,17 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             @Override public void onClick(View v) {
                 StringBuilder sb = new StringBuilder();
                 for (java.util.Map.Entry<String, Integer> e : counts.entrySet())
-                    sb.append(e.getKey()).append("  ").append(e.getValue()).append(" 张\n");
+                    sb.append(e.getKey()).append("  ").append(e.getValue()).append(" 个\n");
                 new androidx.appcompat.app.AlertDialog.Builder(FeatureActivity.this)
-                    .setTitle("本机相册分组（真实 MediaStore）")
+                    .setTitle("YUEL 相册分组（App 私有目录）")
                     .setMessage(sb.length() == 0 ? "暂无分组" : sb.toString())
                     .setPositiveButton("显示全部", new android.content.DialogInterface.OnClickListener() {
                         @Override public void onClick(android.content.DialogInterface d, int w) {
                             albumBucket = ""; albumTab = 0; render();
+                        }
+                    }).setNeutralButton("文件页", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) {
+                            startActivity(new Intent(FeatureActivity.this, FilesActivity.class));
                         }
                     }).setNegativeButton("关闭", null).show();
             }
@@ -811,48 +793,221 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         toast("已续期至 " + exp + "，¥18 记入本地账本"); render();
     }
 
-    // ---------- 个性装扮：真实主题/图标/头像 ----------
+    // ---------- 个性装扮（对应图4）：分类 / 2 列商品卡 / 真实购买与应用的本地账本 ----------
+    private static final String[] DRESS_CATS = {"全部", "气泡", "头像框", "主题", "挂件"};
+    // id, 名称, 分类, 价格（0=免费）, 副标题, 插画资源
+    private static final Object[][] DRESS = {
+        {"d_ocean", "海洋气泡", "气泡", 0.0, "海合星攻责", R.drawable.ic_dress_ocean_bubble},
+        {"d_star", "星野头像框", "头像框", 0.0, "适合星攻景", R.drawable.ic_dress_star_frame},
+        {"d_minimal", "极简主题", "主题", 6.00, "适合主攻重", R.drawable.ic_dress_minimal_theme},
+        {"d_paw", "猫爪挂件", "挂件", 3.00, "猫合显逋童", R.drawable.ic_dress_cat_paw},
+        {"d_night", "夜色气泡", "气泡", 0.0, "海泽薄波童", R.drawable.ic_dress_night_bubble},
+        {"d_gold", "金边头像框", "头像框", 12.00, "适合豆域值", R.drawable.ic_dress_gold_frame},
+    };
     private void dress() {
-        final YuelRepo r = YuelRepo.get(this);
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(UiKit.text(x.getContext(), "当前图标：" + YuelIconSwitcher.label(x.getContext()), 14, UiKit.brand(), true));
-            x.addView(btn("切换为" + (YuelIconSwitcher.isBlackGold(x.getContext()) ? "默认蓝紫" : "黑金专属图标"),
-                UiKit.brand(), new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        YuelIconSwitcher.use(FeatureActivity.this, !YuelIconSwitcher.isBlackGold(FeatureActivity.this));
-                        toast("图标已切换"); render();
-                    }
-                }));
-        }});
-        LinearLayout c = UiKit.card(this);
-        c.addView(UiKit.text(this, "头像样式（真实保存并应用到抽屉）", 15, UiKit.text(), true));
-        LinearLayout line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < 6; i++) {
-            final int v = i;
-            FrameLayoutWrap f = new FrameLayoutWrap(this);
-            f.avatar(UiKit.avatar(this, r.selfName().isEmpty() ? "Y" : r.selfName().substring(0, 1), v, 0));
-            f.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View x) {
-                    r.updateProfile(r.selfName(), r.setting("signature", ""), v);
-                    YuelBus.get().post("profile"); toast("头像已切换");
-                }
+        // 分类 chips（横向可滚）
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL);
+        hs.addView(chips);
+        LinearLayout.LayoutParams hsp = new LinearLayout.LayoutParams(-1, -2);
+        hsp.bottomMargin = dd(14); hs.setLayoutParams(hsp);
+        for (int i = 0; i < DRESS_CATS.length; i++) {
+            final int idx = i;
+            TextView t = UiKit.text(this, DRESS_CATS[i], 14,
+                    i == dressCat ? 0xFFFFFFFF : UiKit.text(), i == dressCat);
+            t.setBackground(i == dressCat ? rounded(UiKit.brand(), 999) : rounded(UiKit.surface2(), 999));
+            t.setGravity(Gravity.CENTER); t.setPadding(dd(20), dd(9), dd(20), dd(9));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = dd(8); t.setLayoutParams(cp);
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { dressCat = idx; syncDressChips(); drawDressBody(); }
             });
-            line.addView(f);
+            dressChipViews[i] = t; chips.addView(t);
         }
-        c.addView(line); box.addView(c);
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(btn("夜间 / 日间切换", UiKit.green(), new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    boolean to = !UiKit.dark;
-                    r.setSetting("night", to ? "1" : "0"); UiKit.dark = to;
-                    androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(to
-                        ? androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
-                        : androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO);
-                    YuelBus.get().post("night"); recreate();
-                }
-            }));
-        }});
+        box.addView(hs);
+        dressBody = new LinearLayout(this); dressBody.setOrientation(LinearLayout.VERTICAL);
+        box.addView(dressBody);
+        drawDressBody();
+        TextView manage = UiKit.text(this, "管理装扮", 13, UiKit.sub(), false);
+        manage.setGravity(Gravity.CENTER); manage.setPadding(0, dd(12), 0, dd(8));
+        manage.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dressManage(); }
+        });
+        box.addView(manage);
     }
+    private void syncDressChips() {
+        for (int i = 0; i < dressChipViews.length; i++) {
+            TextView t = dressChipViews[i]; if (t == null) continue;
+            boolean on = i == dressCat;
+            t.setTextColor(on ? 0xFFFFFFFF : UiKit.text());
+            t.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            t.setBackground(on ? rounded(UiKit.brand(), 999) : rounded(UiKit.surface2(), 999));
+        }
+    }
+    private void drawDressBody() {
+        YecStabilityGuard.guardUi(dressBody, new Runnable() {
+            @Override public void run() { fillDressBody(); }
+        });
+    }
+    private void fillDressBody() {
+        if (dressBody == null) return;
+        dressBody.removeAllViews();
+        final YuelRepo r = YuelRepo.get(this);
+        final java.util.Set<String> owned = dressOwned(r);
+        final String active = r.setting("dress_active", "");
+        final List<Integer> hits = new ArrayList<>();
+        for (int i = 0; i < DRESS.length; i++) {
+            String cat = (String) DRESS[i][2];
+            if (dressCat != 0 && !DRESS_CATS[dressCat].equals(cat)) continue;
+            if (!dressQuery.isEmpty()) {
+                String hay = DRESS[i][1] + " " + DRESS[i][4] + " " + cat;
+                if (!hay.contains(dressQuery)) continue;
+            }
+            hits.add(i);
+        }
+        if (!dressQuery.isEmpty()) {
+            TextView cap = UiKit.text(this, "搜索「" + dressQuery + "」· " + hits.size() + " 个装扮", 12, UiKit.sub(), false);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.bottomMargin = dd(10); cap.setLayoutParams(cp); dressBody.addView(cap);
+        }
+        LinearLayout line = null;
+        for (int k = 0; k < hits.size(); k++) {
+            if (k % 2 == 0) {
+                line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL);
+                dressBody.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            }
+            line.addView(dressCard(r, DRESS[hits.get(k)], owned, active));
+        }
+        if (hits.isEmpty()) dressBody.addView(UiKit.text(this, "暂无匹配装扮", 12, UiKit.sub(), false));
+    }
+    /** 单张商品卡：渐变插画 + 名称/价格 + 细分隔线 + 副标题，状态与点击全部真实 */
+    private LinearLayout dressCard(final YuelRepo r, final Object[] d,
+                                   final java.util.Set<String> owned, final String active) {
+        final String id = (String) d[0], name = (String) d[1];
+        final double price = (Double) d[3];
+        LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(rounded(UiKit.surface(), 16));
+        c.setPadding(dd(10), dd(10), dd(10), dd(12));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
+        cp.setMargins(kDressMargin(), dd(4), kDressMargin(), dd(10)); c.setLayoutParams(cp);
+        ImageView art = new ImageView(this);
+        art.setImageResource((Integer) d[5]); art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        art.setBackground(rounded(0xFFEAF6F2, 12));
+        c.addView(art, new LinearLayout.LayoutParams(-1, dd(150)));
+        // 名称 + 价格/免费/已拥有/使用中
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.topMargin = dd(12); row.setLayoutParams(rp);
+        TextView nm = UiKit.text(this, name, 16, UiKit.text(), true);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f); nm.setLayoutParams(np);
+        row.addView(nm);
+        boolean isOwned = owned.contains(id) || price <= 0;
+        String priceTxt = price <= 0 ? "免费" : isOwned ? "已拥有"
+                : String.format(Locale.CHINA, "%.2f 元", price);
+        TextView pr = UiKit.text(this, priceTxt, 14, isOwned ? UiKit.sub() : UiKit.text(), false);
+        row.addView(pr); c.addView(row);
+        View sep = new View(this); sep.setBackgroundColor(UiKit.line());
+        LinearLayout.LayoutParams spp = new LinearLayout.LayoutParams(-1, Math.max(1, dd(1)));
+        spp.topMargin = dd(10); spp.bottomMargin = dd(8); c.addView(sep, spp);
+        String sub = active.equals(id) ? "使用中 · " + d[4] : (String) d[4];
+        c.addView(UiKit.text(this, sub, 12, active.equals(id) ? UiKit.brand() : UiKit.sub(), false));
+        c.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dressClick(r, d, owned); }
+        });
+        return c;
+    }
+    private int kDressMargin() { return dd(5); }
+    private void dressClick(final YuelRepo r, final Object[] d, final java.util.Set<String> owned) {
+        final String id = (String) d[0], name = (String) d[1];
+        final double price = (Double) d[3];
+        boolean isOwned = owned.contains(id) || price <= 0;
+        if (!isOwned) {
+            new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(name)
+                .setMessage(String.format(Locale.CHINA, "¥%.2f 将从本地钱包账本支出，仅本地记账，不产生真实资金往来。", price))
+                .setPositiveButton("购买并应用", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface x, int w) {
+                        if (!r.pay("装扮 · " + name, price, "个性装扮商城（本地账本）")) { toast("购买失败"); return; }
+                        dressAddOwned(r, id); dressApply(r, id, name);
+                    }
+                }).setNegativeButton("取消", null).show();
+        } else {
+            dressApply(r, id, name);
+        }
+    }
+    private java.util.Set<String> dressOwned(YuelRepo r) {
+        java.util.Set<String> s = new java.util.LinkedHashSet<>();
+        String v = r.setting("dress_owned", "d_star"); // 星野头像框默认已拥有
+        for (String x : v.split(",")) if (!x.isEmpty()) s.add(x);
+        return s;
+    }
+    private void dressAddOwned(YuelRepo r, String id) {
+        java.util.Set<String> s = dressOwned(r); s.add(id);
+        StringBuilder sb = new StringBuilder();
+        for (String x : s) { if (sb.length() > 0) sb.append(','); sb.append(x); }
+        r.setSetting("dress_owned", sb.toString());
+    }
+    private void dressApply(YuelRepo r, String id, String label) {
+        r.setSetting("dress_active", id);
+        YuelBus.get().post("dress");
+        toast("已应用 " + label); drawDressBody();
+    }
+    private void dressSearch() {
+        final EditText e = new EditText(this); e.setHint("装扮名称 / 描述 / 分类");
+        e.setTextColor(UiKit.text()); e.setPadding(dd(20), dd(10), dd(20), 0);
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("搜索装扮").setView(e)
+            .setPositiveButton("搜索", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    dressQuery = e.getText().toString().trim(); drawDressBody();
+                }
+            }).setNeutralButton("清除", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    dressQuery = ""; drawDressBody();
+                }
+            }).setNegativeButton("取消", null).show();
+    }
+    /** 管理装扮：保留原有真实图标/头像/夜间能力，并展示当前装扮与已拥有清单 */
+    private void dressManage() {
+        final YuelRepo r = YuelRepo.get(this);
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("管理装扮")
+            .setMessage("当前装扮 " + r.setting("dress_active", "未设置")
+                    + "\n已拥有 " + dressOwned(r).size() + " 件 · " + YuelStorage.status(this))
+            .setItems(new String[]{"切换 App 图标（当前：" + YuelIconSwitcher.label(this) + "）",
+                    "头像样式", "夜间 / 日间切换", "清空已拥有装扮"},
+                new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        if (w == 0) {
+                            YuelIconSwitcher.use(FeatureActivity.this,
+                                    !YuelIconSwitcher.isBlackGold(FeatureActivity.this));
+                            toast("图标已切换"); render();
+                        } else if (w == 1) {
+                            dressAvatar(r);
+                        } else if (w == 2) {
+                            boolean to = !UiKit.dark;
+                            r.setSetting("night", to ? "1" : "0"); UiKit.dark = to;
+                            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(to
+                                ? androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+                                : androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO);
+                            YuelBus.get().post("night"); recreate();
+                        } else {
+                            r.setSetting("dress_owned", ""); r.setSetting("dress_active", "");
+                            toast("已清空装扮拥有状态"); drawDressBody();
+                        }
+                    }
+                }).setNegativeButton("关闭", null).show();
+    }
+    private void dressAvatar(final YuelRepo r) {
+        final String[] names = {"蓝紫", "青绿", "橙金", "粉紫", "深蓝", "灰蓝"};
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("头像样式（真实保存并应用到抽屉）")
+            .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    r.updateProfile(r.selfName(), r.setting("signature", ""), w);
+                    YuelBus.get().post("profile"); toast("头像已切换为 " + names[w]);
+                }
+            }).setNegativeButton("取消", null).show();
+    }
+
     private static final class FrameLayoutWrap extends android.widget.FrameLayout {
         FrameLayoutWrap(android.content.Context c) {
             super(c);

@@ -49,7 +49,12 @@ public final class YuShield {
                 + "\n2.7.0 抽屉个人区精简（删状态胶囊/关闭X/二维码/标签 chips）、功能列表白卡化"
                 + "\n表情页搜索/分类/4 列格子/萌宠系列，最近使用与系列真实落 settings"
                 + "\n设置页个人卡/分组卡/消息通知真实开关/StatFs 存储用量/退出登录清栈"
-                + "\nYEC 自检新增护栏空输入与安全执行不变量，guardUi 覆盖抽屉与设置重绘", safe);
+                + "\nYEC 自检新增护栏空输入与安全执行不变量，guardUi 覆盖抽屉与设置重绘"
+                + "\n2.8.0 存储改为 App 作用域：YuelStorage 统一遍历私有目录，设置/文件/相册三页共用真实口径"
+                + "\n不读手机全局 StatFs 与 MediaStore 全量媒体；文件页与相册页只展示 YUEL 自己的接收文件与图片"
+                + "\nApp 占用相对 5GB 软配额可视化；YEC 自检新增 App 作用域存储口径"
+                + "\n个性装扮页分类/2 列商品卡/搜索，购买走本地账本 pay、拥有与应用状态真实落 settings"
+                + "\n管理装扮保留 App 图标、头像样式、夜间切换，guardUi 覆盖装扮局部刷新", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;

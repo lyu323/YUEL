@@ -93,6 +93,8 @@ public final class Yec {
         });
         guardOk = guardOk && probe[0] == 1 && YecStabilityGuard.uiRuns() >= 1;
         n = check(fail, n, "护栏 V3 空输入与安全执行不变量", guardOk);
+        // 2.8.0：App 作用域存储口径（私有目录可遍历、分类互斥、软配额有界）
+        n = check(fail, n, "App 作用域存储口径", com.yuel.app.data.YuelStorage.selfTest(c));
         return new Result(n - fail.size(), n, fail);
     }
 

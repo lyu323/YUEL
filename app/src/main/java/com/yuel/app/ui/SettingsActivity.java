@@ -20,6 +20,7 @@ import com.yuel.app.core.yec.YecLifecycleContract;
 import com.yuel.app.core.yec.YecStabilityGuard;
 import com.yuel.app.data.YuelBus;
 import com.yuel.app.data.YuelRepo;
+import com.yuel.app.data.YuelStorage;
 import com.yuel.app.net.YuelTransport;
 
 /** 设置页（对应图4）：个人卡 + 分组设置卡 + 真实通知开关/存储用量 + 退出登录。
@@ -96,7 +97,7 @@ public final class SettingsActivity extends AppCompatActivity {
         storageRow(card);
         add(card, "关于YUEL", R.drawable.ic_set_info, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                toast("YUEL 2.7.0 · 双链路 / 透明图标 / 扫码与钱包系统");
+                toast("YUEL 2.8.0 · 双链路 / 透明图标 / 扫码与钱包系统");
             }
         }, false);
         list.addView(card);
@@ -156,15 +157,10 @@ public final class SettingsActivity extends AppCompatActivity {
         row.addView(sw);
         c.addView(row); c.addView(line());
     }
-    /** 存储空间：真实 StatFs 用量 + 接收目录体积 + 进度条 */
+    /** 存储空间：App 真实占用（私有目录递归求和）+ 5GB 软配额可视化，点击进文件页看明细 */
     private void storageRow(LinearLayout c) {
-        long used = 0, total = 0;
-        try {
-            android.os.StatFs st = new android.os.StatFs(getFilesDir().getAbsolutePath());
-            total = st.getTotalBytes(); used = total - st.getAvailableBytes();
-        } catch (Throwable ignored) {}
-        long appBytes = dirSize(new java.io.File(getFilesDir(), "yuel_files"))
-                + dirSize(new java.io.File(getFilesDir(), "yuel_images"));
+        long used = YuelStorage.appBytes(this);
+        long files = YuelStorage.userBytes(YuelStorage.userFiles(this));
         LinearLayout row = UiKit.iconRowIcon(this, R.drawable.ic_set_cloud, "存储空间", 26,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -177,9 +173,9 @@ public final class SettingsActivity extends AppCompatActivity {
         row.removeViewAt(2);
         LinearLayout right = new LinearLayout(this); right.setOrientation(LinearLayout.VERTICAL);
         right.setGravity(Gravity.END);
-        String txt = total > 0 ? fmt(appBytes) + "/" + fmt(total) : fmt(appBytes);
-        right.addView(UiKit.text(this, txt, 12, UiKit.sub(), false));
-        float ratio = total > 0 ? Math.min(1f, used / (float) total) : 0f;
+        right.addView(UiKit.text(this, YuelStorage.fmt(used) + "/" + YuelStorage.fmt(YuelStorage.SOFT_QUOTA),
+                12, UiKit.sub(), false));
+        float ratio = YuelStorage.quotaRatio(used);
         LinearLayout track = new LinearLayout(this); track.setOrientation(LinearLayout.HORIZONTAL);
         track.setBackground(round(UiKit.surface2(), 999));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dd(64), dd(5));
@@ -190,16 +186,11 @@ public final class SettingsActivity extends AppCompatActivity {
         right.addView(track);
         row.addView(right);
         c.addView(row); c.addView(line());
-    }
-    private static long dirSize(java.io.File d) {
-        long n = 0;
-        try { java.io.File[] fs = d.listFiles(); if (fs != null) for (java.io.File f : fs) if (f.isFile()) n += f.length(); }
-        catch (Throwable ignored) {}
-        return n;
-    }
-    private static String fmt(long n) {
-        if (n >= 1024L * 1024 * 1024) return String.format(java.util.Locale.CHINA, "%.1fGB", n / (1024f * 1024 * 1024));
-        return String.format(java.util.Locale.CHINA, "%.1fMB", n / (1024f * 1024));
+        // 明细：App 内文件体积与数量，仍来自同一份真实口径
+        TextView detail = UiKit.text(this, "YUEL 占用 " + YuelStorage.fmt(used)
+                + " · App 文件 " + YuelStorage.userFiles(this).size() + " 个 / " + YuelStorage.fmt(files),
+                11, UiKit.sub(), false);
+        detail.setPadding(dd(40), 0, dd(4), dd(8)); c.addView(detail); c.addView(line());
     }
     private void privacy() {
         new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("隐私")

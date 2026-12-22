@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""YUEL 2.7.0 静态审计：真实全功能/相机扫码/双图标/裁剪图标/两核心系统/CI 契约。"""
+"""YUEL 2.8.0 静态审计：真实全功能/相机扫码/双图标/裁剪图标/两核心系统/CI 契约。"""
 import os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JAVA = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'com', 'yuel', 'app')
@@ -31,7 +31,7 @@ ui = {n: java('ui/' + n + '.java') for n in
        'CreateActivity','TransferActivity','WalletActivity','FeatureActivity',
        'CameraScanActivity','YuelIcons','FilesActivity']}
 data = {n: java('data/' + n + '.java') for n in
-        ['YuelDb','YuelRepo','YuelBus','YuelModels']}
+        ['YuelDb','YuelRepo','YuelBus','YuelModels','YuelStorage']}
 net = {n: java('net/' + n + '.java') for n in ['YuelTransport','YuelQr','YuelRouter','YuelBt','YuelNotify']}
 app = java('core/YuelApp.java')
 man = rd('app/src/main/AndroidManifest.xml')
@@ -49,7 +49,7 @@ for f in ['build.gradle','settings.gradle','gradle.properties','README.md','LICE
 chk('仓库名 YUEL', 'rootProject.name = "YUEL"' in rd('settings.gradle'))
 chk('应用名 YUEL', '<string name="app_name">YUEL</string>' in res('values/strings.xml'))
 chk('新包名避免签名冲突', "applicationId 'com.yuel.yuel'" in bg)
-chk('版本 2.7.0', "versionName '2.7.0'" in bg and 'versionCode 9' in bg)
+chk('版本 2.8.0', "versionName '2.8.0'" in bg and 'versionCode 10' in bg)
 chk('compileSdk 34', 'compileSdk 34' in bg)
 chk('Material / drawerlayout / zxing', 'material:1.11.0' in bg and 'drawerlayout:1.1.1' in bg and 'zxing:core:3.5.3' in bg)
 chk('无旧项目残留', 'yuegchat' not in bg.lower() and 'yuegchat' not in man.lower())
@@ -153,7 +153,7 @@ chk('CI 名称', 'name: build-yuel' in ci)
 chk('CI 编译', '$GRADLE assembleRelease' in ci)
 chk('CI 签名', 'signing/yuel.jks' in ci)
 chk('CI 审计', 'tools/yuel_audit.py' in ci)
-chk('CI 自查真实常量', 'YuelTransport/2.7.0' in ci and 'YUEL:ADD' in ci)
+chk('CI 自查真实常量', 'YuelTransport/2.8.0' in ci and 'YUEL:ADD' in ci)
 chk('CI 产物提交', 'YUEL.apk' in ci and '[skip ci]' in ci)
 
 # 9) 2.1.0 专项：签名修复 / 裁剪图标 / 相机扫码 / 全功能
@@ -180,7 +180,8 @@ chk('全通道发送（修复单向不可达）', 'YuelTransport.get().send(pack
 chk('收藏/卡包/账号真实表', all(('CREATE TABLE '+t) in data['YuelDb'] for t in ['favorites','cards','accounts']))
 chk('全功能页', 'FeatureActivity' in man and all(('case "'+f+'":') in ui['FeatureActivity'] for f in
     ['album','favorites','cards','emoji','member','dress','search','status','city','accounts','qqshow','feed']))
-chk('相册读 MediaStore', 'MediaStore.Images' in ui['FeatureActivity'])
+chk('相册改 App 作用域', 'MediaStore.Images' not in ui['FeatureActivity']
+    and 'YuelStorage.userFiles' in ui['FeatureActivity'] and 'App 相册' in ui['FeatureActivity'])
 chk('全局搜索真实 SQL', 'LIKE ?' in ui['FeatureActivity'] and 'SELECT' in ui['FeatureActivity'])
 chk('抽屉新增设置入口', '"设置"' in ui['MainActivity'] and 'YuelIcons.of(n)' in ui['MainActivity'])
 chk('保留图四 + 菜单 6 项', all(x in ui['MainActivity'] for x in
@@ -190,7 +191,7 @@ chk('保留图五抽屉结构', all(x in ui['MainActivity'] for x in
 chk('消息长按收藏/转发', 'favoriteMessage' in ui['ChatActivity'] and 'forward(' in ui['ChatActivity'])
 chk('夜间与资料真实持久化', 'setSetting("night"' in ui['SettingsActivity']
     and 'updateProfile' in data['YuelRepo'])
-chk('CI 产物信息 2.7.0', 'YUEL 2.7.0 编译产物' in ci)
+chk('CI 产物信息 2.8.0', 'YUEL 2.8.0 编译产物' in ci)
 
 # 10) 2.2.0 专项：收消息/扫码/演示数据清理/图7图标/两系统完善
 chk('DB v4 与送达列', 'VER = 4' in data['YuelDb'] and 'delivered INTEGER DEFAULT 0' in data['YuelDb'])
@@ -229,7 +230,7 @@ chk('动态页接真实功能入口', 'fillFeatureGroup' in ui['MainActivity'] a
 chk('统一头像配色', 'FFEDF2FC' in res('drawable/bg_avatar_0.xml') and 'FFEDF2FC' in res('drawable/bg_avatar_5.xml'))
 chk('YU盾 报告覆盖链路', '局域网链路与扫码' in yus['YuShield'] and 'YuelTransport.get().status()' in yus['YuShield'])
 chk('通知权限', 'POST_NOTIFICATIONS' in man and 'POST_NOTIFICATIONS' in ui['MainActivity'])
-chk('CI 自查 2.7.0 常量', "'YuelTransport/2.7.0'" in ci)
+chk('CI 自查 2.8.0 常量', "'YuelTransport/2.8.0'" in ci)
 
 # 11) 2.3.0 专项：单向不可达/红标/图标去方块/四大系统/蓝牙/两系统加强
 chk('DB v4 与包存储/重试列', 'VER = 4' in data['YuelDb'] and 'packet TEXT' in data['YuelDb']
@@ -268,7 +269,7 @@ chk('链路诊断页', 'diagnostics' in ui['FeatureActivity'] and 'retryUndelive
 chk('YEC 三态与幂等自检', '防重放三态判定' in yec['Yec'] and '共享密钥重发幂等 KAT' in yec['Yec']
     and 'inspect(' in yec['YecReplayWindow'] and 'OPEN_DUP' in yec['YecCrypto'])
 chk('YU盾 报告覆盖蓝牙/钱包/扫码', '蓝牙 RFCOMM' in yus['YuShield'] and '钱包：本地账本' in yus['YuShield'])
-chk('安全页表数/版本同步', 'SQLite 11 表' in ui['SecurityActivity'] and 'YUEL 2.7.0' in ui['SecurityActivity'])
+chk('安全页表数/版本同步', 'SQLite 11 表' in ui['SecurityActivity'] and 'YUEL 2.8.0' in ui['SecurityActivity'])
 
 # 12) 2.4.0 专项：透明功能图标/导航换图/免流量删除/充值/设置精简/稳定性/聊天 UI/两系统
 def rgba(p):
@@ -354,8 +355,8 @@ chk('UiKit 全局圆角与卡片描边', 'round(surface(), 16)' in ui['UiKit'] a
     and 'round(color, 14)' in ui['UiKit'])
 chk('新增矢量图标', all(os.path.exists(os.path.join(RES,'drawable',n+'.xml'))
     for n in ['ic_torch','ic_qrcode','ic_keyboard','ic_copy']))
-chk('版本全链路 2.7.0', "versionName '2.7.0'" in bg and 'YuelTransport/2.7.0' in net['YuelTransport']
-    and 'YUEL 2.7.0' in ui['SecurityActivity'] and 'YUEL 2.7.0 编译产物' in ci)
+chk('版本全链路 2.8.0', "versionName '2.8.0'" in bg and 'YuelTransport/2.8.0' in net['YuelTransport']
+    and 'YUEL 2.8.0' in ui['SecurityActivity'] and 'YUEL 2.8.0 编译产物' in ci)
 
 # 14) 2.6.0 专项：聊天 UI 修复 / 蓝牙双链路 / 六页颜值 / 真实文件系统 / 稳定性
 chk('聊天气泡 weight 容器防长链接截断', 'holder.setLayoutParams(hp)' in ui['UiKit']
@@ -376,14 +377,15 @@ chk('蓝牙 peerId↔MAC 绑定', 'public void bind(' in net['YuelBt'] and 'boun
 chk('蓝牙 HELLO 不毒化 UDP 真实 IP', '!keep.startsWith("bt:")' in data['YuelRepo'])
 chk('蓝牙链路句柄回收', 'private synchronized void close(' in net['YuelBt'] and 'l.sk.close()' in net['YuelBt'])
 chk('TCP 文件发送跳过纯蓝牙对端', 'p.ip.startsWith("bt:")) continue' in net['YuelTransport'])
-chk('文件页真实系统', 'com.yuel.app.ui.FilesActivity' in man and 'StatFs' in ui['FilesActivity']
-    and 'MediaStore.Images.Media.EXTERNAL_CONTENT_URI' in ui['FilesActivity']
-    and 'yuel_files' in ui['FilesActivity'] and 'KINDS' in ui['FilesActivity'])
-chk('文件页分类/分组/明细/存储条', 'private void buildChips(' in ui['FilesActivity']
-    and 'private void showGroup(' in ui['FilesActivity'] and '本地存储 ' in ui['FilesActivity'])
+chk('文件页 App 作用域真实系统', 'com.yuel.app.ui.FilesActivity' in man and 'StatFs' not in ui['FilesActivity']
+    and 'MediaStore' not in ui['FilesActivity'] and 'YuelStorage.userFiles' in ui['FilesActivity']
+    and 'KINDS' in ui['FilesActivity'])
+chk('文件页分类/分组/明细/App 占用条', 'private void buildChips(' in ui['FilesActivity']
+    and 'private void showGroup(' in ui['FilesActivity'] and 'YUEL 占用 ' in ui['FilesActivity']
+    and '暂无 App 文件' in ui['FilesActivity'])
 chk('抽屉文件入口指向真实文件页', 'case "文件": startActivity(new Intent(this, FilesActivity.class))' in ui['MainActivity'])
-chk('相册页九宫格/视频角标/真实分组', 'i % 3 == 0' in ui['FeatureActivity']
-    and 'BUCKET_DISPLAY_NAME' in ui['FeatureActivity'] and 'vDur' in ui['FeatureActivity'])
+chk('相册页九宫格/角标/App 真实分组', 'i % 3 == 0' in ui['FeatureActivity']
+    and 'YuelStorage.groups(' in ui['FeatureActivity'] and 'App 私有文件' in ui['FeatureActivity'])
 chk('收藏页分类与新建收藏', 'String[]{"全部", "链接", "文件"}' in ui['FeatureActivity']
     and 'private void newFavorite()' in ui['FeatureActivity'] and '共 %d 项收藏' in ui['FeatureActivity'])
 chk('会员深色卡与权益/续费账本', 'GradientDrawable.Orientation.TL_BR' in ui['FeatureActivity']
@@ -431,7 +433,8 @@ chk('设置页分组卡与个人卡', all(x in ui['SettingsActivity'] for x in
     ['账号安全','消息通知','隐私','通用','辅助功能','存储空间','关于YUEL','退出登录']))
 chk('设置页真实通知开关', 'SwitchCompat' in ui['SettingsActivity'] and 'setSetting("notify"' in ui['SettingsActivity']
     and 'setting("notify"' in net['YuelNotify'])
-chk('设置页真实存储用量', 'StatFs' in ui['SettingsActivity'] and 'dirSize(' in ui['SettingsActivity']
+chk('设置页真实 App 占用用量', 'StatFs' not in ui['SettingsActivity']
+    and 'YuelStorage.appBytes' in ui['SettingsActivity'] and 'YuelStorage.quotaRatio' in ui['SettingsActivity']
     and 'FilesActivity.class' in ui['SettingsActivity'])
 chk('设置页真实外观与辅助能力', 'YuelIconSwitcher.use' in ui['SettingsActivity']
     and '链路诊断' in ui['SettingsActivity'] and 'YecLifecycleContract.exit(' in ui['SettingsActivity'])
@@ -443,7 +446,33 @@ chk('YEC 自检新增护栏不变量', '护栏 V3 空输入与安全执行不变
 chk('YU盾 报告覆盖 2.7.0 三页', '2.7.0 抽屉个人区精简' in yus['YuShield']
     and '表情页搜索' in yus['YuShield'] and '设置页个人卡' in yus['YuShield'])
 
-print('== YUEL 2.7.0 静态审计 ==')
+# 17) 2.8.0 专项：App 作用域存储 / 个性装扮 / 两系统
+chk('YuelStorage 统一口径', 'public final class YuelStorage' in data['YuelStorage']
+    and 'SOFT_QUOTA' in data['YuelStorage'] and 'userFiles(' in data['YuelStorage']
+    and 'appBytes(' in data['YuelStorage'] and 'quotaRatio(' in data['YuelStorage'])
+chk('YuelStorage 只读私有目录', 'getFilesDir()' in data['YuelStorage']
+    and 'getCacheDir()' in data['YuelStorage'] and 'shared_prefs' in data['YuelStorage']
+    and 'getContentResolver' not in data['YuelStorage'] and 'android.os.StatFs' not in data['YuelStorage'])
+chk('三页共用 YuelStorage', all('YuelStorage' in ui[n] for n in ['FilesActivity','SettingsActivity','FeatureActivity']))
+chk('装扮页顶栏搜索', 'dressPage ? R.drawable.ic_search : R.drawable.ic_more' in ui['FeatureActivity'])
+chk('装扮页 5 分类与局部刷新', 'DRESS_CATS' in ui['FeatureActivity'] and 'syncDressChips()' in ui['FeatureActivity']
+    and 'drawDressBody()' in ui['FeatureActivity'] and 'YecStabilityGuard.guardUi(dressBody' in ui['FeatureActivity'])
+chk('装扮页 2 列商品卡', 'k % 2 == 0' in ui['FeatureActivity'] and 'private LinearLayout dressCard(' in ui['FeatureActivity']
+    and '%.2f 元' in ui['FeatureActivity'] and '免费' in ui['FeatureActivity'] and '已拥有' in ui['FeatureActivity'])
+chk('装扮真实购买/应用/搜索', 'r.pay("装扮 · "' in ui['FeatureActivity']
+    and 'setSetting("dress_owned"' in ui['FeatureActivity'] and 'setSetting("dress_active"' in ui['FeatureActivity']
+    and 'private void dressSearch()' in ui['FeatureActivity'])
+chk('装扮管理保留真实能力', 'private void dressManage()' in ui['FeatureActivity']
+    and 'private void dressAvatar(' in ui['FeatureActivity'] and 'YuelIconSwitcher.use' in ui['FeatureActivity'])
+chk('装扮 6 张插画资源', all(os.path.exists(os.path.join(RES,'drawable-nodpi',n+'.png'))
+    for n in ['ic_dress_ocean_bubble','ic_dress_star_frame','ic_dress_minimal_theme',
+              'ic_dress_cat_paw','ic_dress_night_bubble','ic_dress_gold_frame']))
+chk('YEC 自检新增 App 存储口径', 'App 作用域存储口径' in yec['Yec']
+    and 'YuelStorage.selfTest(c)' in yec['Yec'])
+chk('YU盾 报告覆盖 2.8.0', '2.8.0 存储改为 App 作用域' in yus['YuShield']
+    and '个性装扮页分类' in yus['YuShield'] and 'guardUi 覆盖装扮局部刷新' in yus['YuShield'])
+
+print('== YUEL 2.8.0 静态审计 ==')
 print('检查 %d 项 · 失败 %d' % (ok_n, len(fail)))
 if fail:
     for x in fail: print('  ✘', x)
