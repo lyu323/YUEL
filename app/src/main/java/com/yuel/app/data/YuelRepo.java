@@ -17,6 +17,7 @@ public final class YuelRepo {
         if (I == null) I = new YuelRepo(c.getApplicationContext());
         return I;
     }
+    public static Context appContext() { return I == null ? null : I.c; }
     private final Context c;
     private final YuelDb db;
     private static volatile String ACTIVE_CONV = "";
@@ -116,14 +117,16 @@ public final class YuelRepo {
 
     // ---------- 消息：真实加密 + 定向局域网发送 ----------
     public boolean sendText(String convId, String text) { return send(convId, text, 0); }
-    public boolean send(String convId, String text, int type) {
-        if (text == null || text.trim().isEmpty()) return false;
+    public boolean send(String convId, String text, int type) { return sendEx(convId, text, type) != null; }
+    /** 返回本地消息 id，供红包/转账单据与消息体绑定 */
+    public String sendEx(String convId, String text, int type) {
+        if (text == null || text.trim().isEmpty()) return null;
         String body = YecStabilityGuard.limitText(text.trim());
         long ts = System.currentTimeMillis();
         String mid = insertMessage(convId, selfId(), selfName(), body, ts, 1, type);
         touchConv(convId, summaryFor(type, body), 0);
         String token = YecCrypto.sealLan(c, "msg", selfId(), "broadcast", body);
-        if (token == null) return false;
+        if (token == null) return null;
         try {
             JSONObject j = new JSONObject();
             j.put("t", "msg"); j.put("id", "p" + YuelDb.newId());
@@ -137,9 +140,9 @@ public final class YuelRepo {
             String packet = j.toString();
             db.savePacket(mid, packet);
             YuelTransport.get().send(packet);
-        } catch (Exception e) { return false; }
+        } catch (Exception e) { return null; }
         YuelBus.get().post("message");
-        return true;
+        return mid;
     }
 
     /** 聊天列表摘要：结构化消息不把 JSON/索引串直接暴露出来 */
@@ -209,31 +212,125 @@ public final class YuelRepo {
             return send(convId, o.toString(), 4);
         } catch (Exception e) { return false; }
     }
-    /** 真实转账/红包：本机扣款 + 加密链路发结构化到账包，对端收到即入账（同 tid 幂等） */
+    // ---------- 3.0.0 红包/转账：发出→对方领取才到账，24 小时未领自动退还（QQ/微信式） ----------
+    /** 发出方：本机先扣款形成待领取单据，对端只有点「领取」才入账；24h 未领由 checkRefunds 自动退还。 */
     public boolean transfer(String convId, double amount, String note, boolean gift) {
         if (amount <= 0) return false;
         String n = note == null ? "" : note.trim();
         String tid = "t_" + YuelDb.newId();
         String tag = gift ? "红包 · " : "转账 · ";
-        pay(tag + (n.isEmpty() ? "未备注" : n), amount, n + "｜tid=" + tid);
+        long now = System.currentTimeMillis();
+        pay(tag + (n.isEmpty() ? "未备注" : n), amount, n + "｜tid=" + tid + "｜待领取");
         insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
-                (gift ? "发红包" : "转账") + " ¥" + amount + "（待对端接收）", 0);
+                (gift ? "发红包" : "转账") + " ¥" + amount + "（等待对方领取）", 0);
         try {
             JSONObject o = new JSONObject();
             o.put("tid", tid); o.put("amt", amount); o.put("note", n);
             o.put("gift", gift ? 1 : 0); o.put("from", selfName());
-            boolean ok = send(convId, o.toString(), gift ? 6 : 5);
-            if (!ok) {
-                // 加密/链路失败绝不静默吞掉已扣的钱：记一笔真实退款流水
-                receive((gift ? "红包退回 · " : "转账退回 · ") + "发送失败", amount,
-                        "tid=" + tid + "｜原扣款已退回");
-            }
-            return ok;
+            o.put("expire", now + YuelDb.PURSE_EXPIRE_MS);
+            String mid = sendEx(convId, o.toString(), gift ? 6 : 5);
+            if (mid == null) { refundOut(tid, amount, gift, "发送失败"); return false; }
+            YuelModels.Conv cv = conv(convId);
+            YuelModels.Purse p = new YuelModels.Purse();
+            p.tid=tid; p.direction="out"; p.amt=amount; p.note=n; p.gift=gift ? 1 : 0;
+            p.peer=cv == null ? "" : (cv.peerId == null ? "" : cv.peerId);
+            p.conv=convId; p.mid=mid; p.ts=now; p.expire=now + YuelDb.PURSE_EXPIRE_MS;
+            p.state=YuelDb.P_PENDING; p.claimTs=0;
+            db.putPurse(p);
+            YuelBus.get().post("wallet"); YuelBus.get().post("message");
+            return true;
         } catch (Exception e) {
-            receive((gift ? "红包退回 · " : "转账退回 · ") + "发送失败", amount,
-                    "tid=" + tid + "｜原扣款已退回");
+            refundOut(tid, amount, gift, "发送异常");
             return false;
         }
+    }
+    private void refundOut(String tid, double amount, boolean gift, String why) {
+        receive((gift ? "红包退还 · " : "转账退还 · ") + why, amount,
+                "tid=" + tid + "｜原扣款已原路退回");
+        insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                (gift ? "红包" : "转账") + " ¥" + amount + " 已退还（" + why + "）", 0);
+        YuelModels.Purse p = db.purse(tid);
+        if (p != null) db.setPurseState(tid, YuelDb.P_REFUNDED);
+        YuelBus.get().post("wallet"); YuelBus.get().post("message");
+    }
+    /** 接收方点「领取」：幂等入账 + 回送 claim 控制包（纳入未送达补发，丢弃也能补达） */
+    public boolean claimTransfer(String tid) {
+        YuelModels.Purse p = db.purse(tid);
+        if (p == null || !"in".equals(p.direction)) return false;
+        if (System.currentTimeMillis() > p.expire) { checkRefunds(); return false; }
+        if (!db.setPurseState(tid, YuelDb.P_CLAIMED)) return false;
+        receive((p.gift == 1 ? "红包收款 · " : "转账收款 · ") + (p.peer == null ? "好友" : p.peer),
+                p.amt, p.note + "｜来自 " + (p.peer == null ? "" : p.peer) + "｜tid=" + tid);
+        insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                "已领取" + (p.gift == 1 ? "红包" : "转账") + " ¥" + p.amt, 0);
+        sendControl(tid, "claim", p.amt, "对方已领取 ¥" + p.amt);
+        YuelBus.get().post("wallet"); YuelBus.get().post("message");
+        return true;
+    }
+    /** 发出方主动撤回：未领取时原路退还并通知对端 */
+    public boolean cancelTransfer(String tid) {
+        YuelModels.Purse p = db.purse(tid);
+        if (p == null || !"out".equals(p.direction) || !YuelDb.P_PENDING.equals(p.state)) return false;
+        if (!db.setPurseState(tid, YuelDb.P_REFUNDED)) return false;
+        receive((p.gift == 1 ? "红包退还 · " : "转账退还 · ") + "主动撤回", p.amt,
+                "tid=" + tid + "｜原扣款已原路退回");
+        insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                "已撤回" + (p.gift == 1 ? "红包" : "转账") + " ¥" + p.amt, 0);
+        sendControl(tid, "expire", p.amt, "已撤回并退还 ¥" + p.amt);
+        YuelBus.get().post("wallet"); YuelBus.get().post("message");
+        return true;
+    }
+    /** 24h 到期扫描：发出方自动退款、接收方标记已过期。由服务补发循环 + 页面回前台共同驱动。 */
+    public synchronized int checkRefunds() {
+        int n = 0;
+        for (YuelModels.Purse p : db.expiredPurses(System.currentTimeMillis())) {
+            if (!db.setPurseState(p.tid, "out".equals(p.direction) ? YuelDb.P_REFUNDED : YuelDb.P_EXPIRED)) continue;
+            if ("out".equals(p.direction)) {
+                receive((p.gift == 1 ? "红包退还 · " : "转账退还 · ") + "24小时未领取", p.amt,
+                        "tid=" + p.tid + "｜超时自动原路退回");
+                insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                        (p.gift == 1 ? "红包" : "转账") + " ¥" + p.amt + " 超时未领取，已退还", 0);
+                sendControl(p.tid, "expire", p.amt, "超时未领取，已退还 ¥" + p.amt);
+            } else {
+                insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                        (p.gift == 1 ? "红包" : "转账") + " ¥" + p.amt + " 已过期，未入账", 0);
+            }
+            n++;
+        }
+        if (n > 0) { YuelBus.get().post("wallet"); YuelBus.get().post("message"); }
+        return n;
+    }
+    /** 控制包挂在本地系统消息上，复用 delivered/ack/指数退避补发，确保领取与退还回执不丢 */
+    private void sendControl(String tid, String action, double amt, String memo) {
+        try {
+            String mid = insertLocalMessageEx(findOrCreateConv("u_wallet", "收付款记录", 0), memo, 0);
+            JSONObject j = new JSONObject();
+            j.put("t", "purse"); j.put("id", mid); j.put("from", selfId());
+            j.put("action", action); j.put("tid", tid); j.put("amt", amt);
+            String packet = j.toString();
+            db.savePacket(mid, packet);
+            YuelTransport.get().send(packet);
+        } catch (Exception ignored) {}
+    }
+    /** 收到 claim / expire 控制包：只改单据状态与记账通知，绝不重复入账 */
+    private void onPurseControl(JSONObject j, String ip) {
+        String tid = j.optString("tid", ""), action = j.optString("action", "");
+        double amt = j.optDouble("amt", 0);
+        YuelModels.Purse p = db.purse(tid);
+        if (p != null && "out".equals(p.direction)) {
+            if ("claim".equals(action) && db.setPurseState(tid, YuelDb.P_CLAIMED)) {
+                insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                        "对方已领取" + (p.gift == 1 ? "红包" : "转账") + " ¥" + amt, 0);
+            } else if ("expire".equals(action)) {
+                db.setPurseState(tid, YuelDb.P_REFUNDED);
+            }
+            YuelBus.get().post("message"); YuelBus.get().post("wallet");
+        } else if (p != null && "in".equals(p.direction) && "expire".equals(action)) {
+            db.setPurseState(tid, YuelDb.P_EXPIRED);
+            YuelBus.get().post("message"); YuelBus.get().post("wallet");
+        }
+        String id = j.optString("id", "");
+        if (!id.isEmpty()) YuelTransport.get().sendAck(j.optString("from", ""), id, ip);
     }
 
     /** 2.9.0 送达契约：24h 内未确认包按 3s→10s→60s 指数退避持续补发，永不因固定次数上限丢失。
@@ -265,6 +362,7 @@ public final class YuelRepo {
     /** 任意页面回到前台都唤醒一次链路：发 HELLO + 立即补发待送达包 */
     public void wakeLink() {
         try {
+            checkRefunds();
             YuelTransport.get().sendHello(true, null);
             retryUndelivered();
             YuelBus.get().post("peer");
@@ -283,9 +381,13 @@ public final class YuelRepo {
         return id;
     }
     public void insertLocalMessage(String convId, String body, int type) {
-        insertMessage(convId, selfId(), selfName(), body, System.currentTimeMillis(), 1, type);
+        insertLocalMessageEx(convId, body, type);
+    }
+    public String insertLocalMessageEx(String convId, String body, int type) {
+        String id = insertMessage(convId, selfId(), selfName(), body, System.currentTimeMillis(), 1, type);
         touchConv(convId, body, 0);
         YuelBus.get().post("message");
+        return id;
     }
     public void favoriteMessage(String msgId) {
         android.database.Cursor cu = db.raw("SELECT from_name,body FROM messages WHERE id=?", new String[]{msgId});
@@ -304,6 +406,8 @@ public final class YuelRepo {
             // 任意包都刷新对端 IP：WiFi 重连/换 IP 后无需等 HELLO 即可自愈
             if (!from.isEmpty() && ip != null && !ip.isEmpty() && !ip.startsWith("bt:"))
                 refreshPeerIp(from, j.optString("name", ""), ip);
+            if ("purse".equals(t)) { onPurseControl(j, ip); return; }
+            if ("call".equals(t)) { com.yuel.app.net.YuelCall.get().onSignal(j, ip); return; }
             if ("hello".equals(t)) {
                 String pid = j.optString("id", "");
                 if (pid.isEmpty()) return;
@@ -357,24 +461,29 @@ public final class YuelRepo {
                     stored = "YUELF|" + key + "|" + disp + "|" + (path == null ? "" : path);
                     summary = (mtype == 1 ? "[图片] " : "[文件] ") + disp;
                 } else if (mtype == 5 || mtype == 6) {
-                    // 对端真实到账：同一 tid 只入账一次，防重放窗口之外再兜幂等
+                    // 3.0.0：只建「待领取」单据，绝不在收包时自动入账；领取由 claimTransfer 驱动
                     try {
                         JSONObject o = new JSONObject(plain);
                         String tid = o.optString("tid", "");
                         double amt = o.optDouble("amt", 0);
                         if (amt > 0 && db.recordTransfer(tid)) {
-                            boolean gift = o.optInt("gift", 0) == 1;
-                            String n = o.optString("note", "");
-                            receive((gift ? "红包收款 · " : "转账收款 · ") + name, amt,
-                                    n + "｜来自 " + name + "｜tid=" + tid);
-                            insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
-                                    "收到" + (gift ? "红包" : "转账") + " ¥" + amt
-                                            + "（来自 " + name + "）", 0);
+                            YuelModels.Purse p = new YuelModels.Purse();
+                            p.tid=tid; p.direction="in"; p.amt=amt;
+                            p.note=o.optString("note", ""); p.gift=o.optInt("gift", 0);
+                            p.peer=name; p.conv=cid; p.mid="";
+                            p.ts=j.optLong("ts", System.currentTimeMillis());
+                            p.expire=o.optLong("expire", p.ts + YuelDb.PURSE_EXPIRE_MS);
+                            p.state=YuelDb.P_PENDING; p.claimTs=0;
+                            db.putPurse(p);
                         }
                     } catch (Exception ignored) {}
                 }
-                insertMessage(cid, from, name, stored,
+                String msgId = insertMessage(cid, from, name, stored,
                         j.optLong("ts", System.currentTimeMillis()), 0, mtype);
+                if (mtype == 5 || mtype == 6) {
+                    try { db.updatePurseMid(new JSONObject(plain).optString("tid", ""), msgId); }
+                    catch (Exception ignored) {}
+                }
                 boolean open = cid.equals(activeConv());
                 touchConv(cid, summary, open ? 0 : 1);
                 if (open) clearBadge(cid);
@@ -452,8 +561,12 @@ public final class YuelRepo {
     /** 业务闭环状态：供链路诊断与 YU盾 报告展示真实数据 */
     public String status() {
         return "待送达 " + db.pendingCount() + " 包 · 媒体收件箱 " + db.inboxCount()
-                + " 个 · 到账 " + db.transferCount() + " 笔 · 账本 " + walletCount()
-                + " 笔 · 余额 ¥" + String.format(java.util.Locale.CHINA, "%.2f", balance());
+                + " 个 · 到账 " + db.transferCount() + " 笔 · 单据 " + db.purseCount(null)
+                + " 张（待领取 " + db.purseCount(YuelDb.P_PENDING) + " / 已领取 "
+                + db.purseCount(YuelDb.P_CLAIMED) + " / 已退还 " + db.purseCount(YuelDb.P_REFUNDED)
+                + "） · 账本 " + walletCount() + " 笔 · 余额 ¥"
+                + String.format(java.util.Locale.CHINA, "%.2f", balance())
+                + " · 通话 " + com.yuel.app.net.YuelCall.get().status();
     }
 
     // ---------- 联系人 ----------

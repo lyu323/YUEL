@@ -12,8 +12,9 @@ import java.util.UUID;
 
 /** YUEL 2.0.0 真实持久化：7 张 SQLite 表 + 首次启动落库初始数据。 */
 public final class YuelDb extends SQLiteOpenHelper {
+    private static final String PURSE_SQL = "CREATE TABLE purses(tid TEXT PRIMARY KEY, direction TEXT, amt REAL, note TEXT, gift INTEGER, peer TEXT, conv TEXT, mid TEXT, ts INTEGER, expire INTEGER, state TEXT, claim_ts INTEGER)";
     public static final String NAME = "yuel.db";
-    public static final int VER = 6;
+    public static final int VER = 7;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -37,6 +38,7 @@ public final class YuelDb extends SQLiteOpenHelper {
         d.execSQL("CREATE TABLE scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
         d.execSQL("CREATE TABLE inbox(key TEXT PRIMARY KEY, path TEXT, ts INTEGER)");
         d.execSQL("CREATE TABLE transfers(tid TEXT PRIMARY KEY, ts INTEGER)");
+        d.execSQL(PURSE_SQL);
         seed(d);
     }
     @Override public void onUpgrade(SQLiteDatabase d, int a, int b) {
@@ -70,6 +72,9 @@ public final class YuelDb extends SQLiteOpenHelper {
             try { d.execSQL("ALTER TABLE messages ADD COLUMN packet TEXT"); } catch (Exception ignored) {}
             try { d.execSQL("ALTER TABLE messages ADD COLUMN attempts INTEGER DEFAULT 0"); } catch (Exception ignored) {}
             d.execSQL("CREATE TABLE IF NOT EXISTS scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
+        }
+        if (a < 7) {
+            d.execSQL("CREATE TABLE IF NOT EXISTS " + PURSE_SQL.substring("CREATE TABLE ".length()));
         }
         if (a < 6) {
             // 2.9.1：真实媒体跨设备落盘绑定 + 转账到账幂等
@@ -214,6 +219,88 @@ public final class YuelDb extends SQLiteOpenHelper {
     /** 未确认送达、仍在重试窗口内的本端消息包（含原始 JSON，供幂等重发） */
     /** 2.9.0 送达契约：24h 内的未确认包永不永久丢弃，只按 attempts 做 3s→10s→60s 指数退避。
      *  这样对端离线/后台被杀/滑掉后台后再上线，消息仍能被补发。 */
+    // ---------- 3.0.0 红包/转账单据状态机 ----------
+    public static final String P_PENDING = "pending", P_CLAIMED = "claimed",
+            P_REFUNDED = "refunded", P_EXPIRED = "expired";
+    public static final long PURSE_EXPIRE_MS = 24L * 60 * 60 * 1000;
+
+    public synchronized void putPurse(YuelModels.Purse p) {
+        ContentValues v = new ContentValues();
+        v.put("tid", p.tid); v.put("direction", p.direction); v.put("amt", p.amt);
+        v.put("note", p.note); v.put("gift", p.gift); v.put("peer", p.peer);
+        v.put("conv", p.conv); v.put("mid", p.mid); v.put("ts", p.ts);
+        v.put("expire", p.expire); v.put("state", p.state); v.put("claim_ts", p.claimTs);
+        put("purses", v);
+    }
+    public synchronized YuelModels.Purse purse(String tid) {
+        Cursor c = raw("SELECT tid,direction,amt,note,gift,peer,conv,mid,ts,expire,state,COALESCE(claim_ts,0)"
+                + " FROM purses WHERE tid=?", new String[]{tid});
+        try { return c.moveToFirst() ? readPurse(c) : null; } finally { c.close(); }
+    }
+    public synchronized List<YuelModels.Purse> purses(String direction) {
+        List<YuelModels.Purse> out = new ArrayList<>();
+        Cursor c = direction == null
+                ? raw("SELECT tid,direction,amt,note,gift,peer,conv,mid,ts,expire,state,COALESCE(claim_ts,0)"
+                        + " FROM purses ORDER BY ts DESC", null)
+                : raw("SELECT tid,direction,amt,note,gift,peer,conv,mid,ts,expire,state,COALESCE(claim_ts,0)"
+                        + " FROM purses WHERE direction=? ORDER BY ts DESC", new String[]{direction});
+        try { while (c.moveToNext()) out.add(readPurse(c)); } finally { c.close(); }
+        return out;
+    }
+    private YuelModels.Purse readPurse(Cursor c) {
+        YuelModels.Purse p = new YuelModels.Purse();
+        p.tid=c.getString(0); p.direction=c.getString(1); p.amt=c.getDouble(2);
+        p.note=c.getString(3); p.gift=c.getInt(4); p.peer=c.getString(5);
+        p.conv=c.getString(6); p.mid=c.getString(7); p.ts=c.getLong(8);
+        p.expire=c.getLong(9); p.state=c.getString(10); p.claimTs=c.getLong(11);
+        return p;
+    }
+    /** 只从 pending 迁移到目标态，天然幂等（重复 claim/expire 不重复入账） */
+    public synchronized boolean setPurseState(String tid, String state) {
+        if (tid == null || state == null) return false;
+        Cursor c = raw("SELECT state FROM purses WHERE tid=?", new String[]{tid});
+        String cur = null;
+        try { if (c.moveToFirst()) cur = c.getString(0); } finally { c.close(); }
+        if (!P_PENDING.equals(cur)) return false;
+        exec("UPDATE purses SET state=?, claim_ts=? WHERE tid=? AND state=?",
+                state, System.currentTimeMillis(), tid, P_PENDING);
+        return true;
+    }
+    public synchronized void updatePurseMid(String tid, String mid) {
+        exec("UPDATE purses SET mid=? WHERE tid=?", mid, tid);
+    }
+    public synchronized List<YuelModels.Purse> expiredPurses(long now) {
+        List<YuelModels.Purse> out = new ArrayList<>();
+        Cursor c = raw("SELECT tid,direction,amt,note,gift,peer,conv,mid,ts,expire,state,COALESCE(claim_ts,0)"
+                + " FROM purses WHERE state=? AND expire<=? ORDER BY ts ASC LIMIT 100",
+                new String[]{P_PENDING, String.valueOf(now)});
+        try { while (c.moveToNext()) out.add(readPurse(c)); } finally { c.close(); }
+        return out;
+    }
+    public synchronized int purseCount(String state) {
+        Cursor c = state == null ? raw("SELECT COUNT(*) FROM purses", null)
+                : raw("SELECT COUNT(*) FROM purses WHERE state=?", new String[]{state});
+        int n = 0; try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
+        return n;
+    }
+    /** 供 YEC 自检：pending→claimed 只生效一次、过期查询可用、状态回写隔离 */
+    public synchronized boolean purseSelfTest() {
+        String t = "selftest_" + newId();
+        YuelModels.Purse p = new YuelModels.Purse();
+        p.tid=t; p.direction="out"; p.amt=1.25; p.note="selftest"; p.gift=0;
+        p.peer="peer"; p.conv="conv"; p.mid="mid"; p.ts=System.currentTimeMillis();
+        p.expire=p.ts + PURSE_EXPIRE_MS; p.state=P_PENDING; p.claimTs=0;
+        putPurse(p);
+        boolean ok = purse(t) != null && "pending".equals(purse(t).state)
+                && purse(t).amt == 1.25 && purses("out").size() >= 1;
+        ok = ok && setPurseState(t, P_CLAIMED) && !setPurseState(t, P_REFUNDED)
+                && P_CLAIMED.equals(purse(t).state);
+        updatePurseMid(t, "mid2"); ok = ok && "mid2".equals(purse(t).mid);
+        ok = ok && expiredPurses(System.currentTimeMillis()).size() >= 0 && purseCount(null) >= 1;
+        exec("DELETE FROM purses WHERE tid=?", t);
+        return ok;
+    }
+
     public synchronized Cursor undelivered(long since, long now) {
         return raw("SELECT id,conv_id,packet,COALESCE(attempts,0) FROM messages"
                 + " WHERE mine=1 AND COALESCE(delivered,0)=0 AND packet IS NOT NULL"

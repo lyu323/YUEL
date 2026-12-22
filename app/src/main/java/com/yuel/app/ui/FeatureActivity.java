@@ -220,11 +220,17 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
                 else iv.setImageResource(R.drawable.ic_qrcode);
                 cell.addView(iv, new android.widget.FrameLayout.LayoutParams(-1, -1));
                 cell.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { imageActions(path); }
+                    @Override public void onClick(View v) { YuelPreview.show(FeatureActivity.this, path, imgNames.get(ix)); }
                 });
             } else {
+                ImageView vthumb = new ImageView(this);
+                vthumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                Bitmap vbm = YuelPreview.videoThumb(this, vPaths.get(ix), 320);
+                if (vbm != null) vthumb.setImageBitmap(vbm);
+                cell.addView(vthumb, new android.widget.FrameLayout.LayoutParams(-1, -1));
                 TextView play = UiKit.text(this, "▶", 26, 0xFFFFFFFF, true);
                 play.setGravity(Gravity.CENTER);
+                GradientDrawable pbg = rounded(0x66000000, 999); play.setBackground(pbg);
                 cell.addView(play, new android.widget.FrameLayout.LayoutParams(-1, -1));
                 TextView dur = UiKit.text(this, vSub.get(ix), 11, 0xFFFFFFFF, true);
                 GradientDrawable dg = rounded(0x99000000, 8);
@@ -234,7 +240,7 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
                 cell.addView(dur, dp2);
                 final String vn = vNames.get(ix), vp = vPaths.get(ix);
                 cell.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { imageActions(vp); }
+                    @Override public void onClick(View v) { YuelPreview.show(FeatureActivity.this, vp, vn); }
                 });
             }
             line.addView(cell);
@@ -296,20 +302,17 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
     private void imageActions(final String path) {
         final String name = path.substring(path.lastIndexOf('/') + 1);
         new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(name)
-            .setItems(new String[]{"查看大图", "发送到会话", "加入收藏"}, new android.content.DialogInterface.OnClickListener() {
+            .setItems(new String[]{"查看大图 / 播放", "发送到会话（真实文件）", "加入收藏"},
+                new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
                     YuelRepo r = YuelRepo.get(FeatureActivity.this);
-                    if (w == 0) {
-                        ImageView iv = new ImageView(FeatureActivity.this);
-                        Bitmap bm = YecStabilityGuard.guardBitmap(path, dd(1100));
-                        if (bm != null) iv.setImageBitmap(bm);
-                        new androidx.appcompat.app.AlertDialog.Builder(FeatureActivity.this)
-                            .setView(iv).setPositiveButton("关闭", null).show();
-                    } else if (w == 1) {
+                    if (w == 0) { YuelPreview.show(FeatureActivity.this, path, name); }
+                    else if (w == 1) {
                         chooseConv(new Consumer<String>() {
                             @Override public void accept(String cid) {
-                                r.send(cid, "🖼 " + name + " | " + path, 1);
-                                toast("图片消息已通过 YEC 加密发送");
+                                boolean ok = r.sendMedia(cid, new java.io.File(path),
+                                        YuelStorage.kindOf(name) == YuelStorage.IMG ? 1 : 3, name);
+                                toast(ok ? "真实文件已发送" : "发送失败");
                             }
                         });
                     } else {
@@ -855,7 +858,7 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         dressBody.removeAllViews();
         final YuelRepo r = YuelRepo.get(this);
         final java.util.Set<String> owned = dressOwned(r);
-        final String active = r.setting("dress_active", "");
+        final String active = r.setting("dress_active", ""); // 仅状态展示
         final List<Integer> hits = new ArrayList<>();
         for (int i = 0; i < DRESS.length; i++) {
             String cat = (String) DRESS[i][2];
@@ -877,7 +880,8 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
                 line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL);
                 dressBody.addView(line, new LinearLayout.LayoutParams(-1, -2));
             }
-            line.addView(dressCard(r, DRESS[hits.get(k)], owned, active));
+            Object[] d = DRESS[hits.get(k)];
+            line.addView(dressCard(r, d, owned, YuelDress.slot(this, (String) d[2])));
         }
         if (hits.isEmpty()) dressBody.addView(UiKit.text(this, "暂无匹配装扮", 12, UiKit.sub(), false));
     }
@@ -948,10 +952,17 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         for (String x : s) { if (sb.length() > 0) sb.append(','); sb.append(x); }
         r.setSetting("dress_owned", sb.toString());
     }
+    /** 3.0.0 按分类独立应用：只改本类槽位，其他三类原样保留；再点已用项可取消该类装扮 */
     private void dressApply(YuelRepo r, String id, String label) {
-        r.setSetting("dress_active", id);
+        String cat = "";
+        for (Object[] d : DRESS) if (id.equals(d[0])) { cat = (String) d[2]; break; }
+        if (cat.isEmpty()) return;
+        boolean off = id.equals(YuelDress.slot(this, cat));
+        YuelDress.setSlot(this, cat, off ? "" : id);
+        r.setSetting("dress_active", off ? "" : id);
         YuelBus.get().post("dress");
-        toast("已应用 " + label); drawDressBody();
+        toast(off ? "已取消「" + cat + "」装扮，其他分类保持不变" : "已应用 " + label + "（" + cat + "）");
+        drawDressBody();
     }
     private void dressSearch() {
         final EditText e = new EditText(this); e.setHint("装扮名称 / 描述 / 分类");
@@ -971,8 +982,9 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
     private void dressManage() {
         final YuelRepo r = YuelRepo.get(this);
         new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("管理装扮")
-            .setMessage("当前装扮 " + r.setting("dress_active", "未设置")
-                    + "\n已拥有 " + dressOwned(r).size() + " 件 · " + YuelStorage.status(this))
+            .setMessage(YuelDress.status(this)
+                    + "\n已拥有 " + dressOwned(r).size() + " 件 · " + YuelStorage.status(this)
+                    + "\n各分类独立生效，换头像框不会影响已用的气泡")
             .setItems(new String[]{"切换 App 图标（当前：" + YuelIconSwitcher.label(this) + "）",
                     "头像样式", "夜间 / 日间切换", "清空已拥有装扮"},
                 new android.content.DialogInterface.OnClickListener() {
@@ -992,7 +1004,9 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
                             YuelBus.get().post("night"); recreate();
                         } else {
                             r.setSetting("dress_owned", ""); r.setSetting("dress_active", "");
-                            toast("已清空装扮拥有状态"); drawDressBody();
+                            for (String k : YuelDress.SLOTS) r.setSetting(k, "");
+                            YuelBus.get().post("dress");
+                            toast("已清空装扮与四类槽位"); drawDressBody();
                         }
                     }
                 }).setNegativeButton("关闭", null).show();

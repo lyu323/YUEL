@@ -1,6 +1,7 @@
 package com.yuel.app.ui;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -158,9 +159,7 @@ public final class FilesActivity extends AppCompatActivity implements YuelBus.Li
                 r.setPadding(dd(16), dd(14), dd(16), dd(14));
                 LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
                 rp.bottomMargin = dd(12); r.setLayoutParams(rp);
-                TextView badge = UiKit.text(this, SYMBOLS[k + 1], 22, 0xFFFFFFFF, true);
-                badge.setGravity(Gravity.CENTER); badge.setBackground(round(COLORS[k + 1], 12));
-                badge.setLayoutParams(new LinearLayout.LayoutParams(dd(54), dd(54))); r.addView(badge);
+                r.addView(groupThumb(group, k));
                 LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
                 mp.leftMargin = dd(14); mid.setLayoutParams(mp);
@@ -209,14 +208,57 @@ public final class FilesActivity extends AppCompatActivity implements YuelBus.Li
         });
         storageBox.addView(send);
     }
-    private TextView fileRow(final YuelStorage.Item it, final SimpleDateFormat f) {
-        TextView t = UiKit.text(this, it.name + "  ·  " + size(it.size) + "  ·  "
-                + f.format(new Date(it.ts)) + "  ·  " + it.group, 12, UiKit.text(), false);
-        t.setPadding(0, dd(8), 0, dd(8));
-        t.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { fileActions(it); }
+    /** 文件行：左侧真实缩略图（图片/视频首帧），右侧真实文件名/大小/时间，点击直接看大图或播放 */
+    private LinearLayout fileRow(final YuelStorage.Item it, final SimpleDateFormat f) {
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dd(6), 0, dd(6));
+        ImageView thumb = new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackground(round(UiKit.surface2(), 8));
+        Bitmap bm = YuelPreview.thumb(this, it, 200);
+        if (bm != null) thumb.setImageBitmap(bm);
+        else {
+            thumb.setImageResource(android.R.drawable.ic_menu_gallery);
+            thumb.setColorFilter(COLORS[Math.min(COLORS.length - 1, it.kind + 1)]);
+        }
+        thumb.setLayoutParams(new LinearLayout.LayoutParams(dd(44), dd(44)));
+        row.addView(thumb);
+        LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+        mp.leftMargin = dd(10); mid.setLayoutParams(mp);
+        mid.addView(UiKit.text(this, it.name, 13, UiKit.text(), true));
+        mid.addView(UiKit.text(this, size(it.size) + "  ·  " + f.format(new Date(it.ts))
+                + "  ·  " + it.group, 11, UiKit.sub(), false));
+        row.addView(mid);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { YuelPreview.show(FilesActivity.this, it); }
         });
-        return t;
+        return row;
+    }
+    /** 分组卡头像：优先用本组前 3 张真实图片/视频缩略图，没有则退回分类色块 */
+    private LinearLayout groupThumb(List<YuelStorage.Item> group, int kind) {
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setBackground(round(COLORS[kind + 1], 12));
+        box.setLayoutParams(new LinearLayout.LayoutParams(dd(54), dd(54)));
+        int n = 0;
+        for (YuelStorage.Item it : group) {
+            if (n >= 3) break;
+            Bitmap bm = YuelPreview.thumb(this, it, 160);
+            if (bm == null) continue;
+            ImageView im = new ImageView(this); im.setImageBitmap(bm);
+            im.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable g = round(0xFFFFFFFF, 6);
+            im.setBackground(g);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dd(28), dd(44));
+            p.leftMargin = dd(4); p.rightMargin = dd(4); p.topMargin = dd(4); p.bottomMargin = dd(4);
+            im.setLayoutParams(p); box.addView(im); n++;
+        }
+        if (n == 0) {
+            TextView badge = UiKit.text(this, SYMBOLS[kind + 1], 22, 0xFFFFFFFF, true);
+            badge.setGravity(Gravity.CENTER); box.addView(badge,
+                    new LinearLayout.LayoutParams(-1, -1));
+        }
+        return box;
     }
     private void showGroup(String label, final List<YuelStorage.Item> group, SimpleDateFormat f) {
         LinearLayout c = card();
@@ -232,18 +274,21 @@ public final class FilesActivity extends AppCompatActivity implements YuelBus.Li
     private void fileActions(final YuelStorage.Item it) {
         new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(it.name)
             .setMessage("大小 " + size(it.size) + " · " + it.group + "\n" + it.path)
-            .setItems(new String[]{"发送到会话", "加入收藏"}, new android.content.DialogInterface.OnClickListener() {
+            .setItems(new String[]{"查看 / 放大预览", "发送到会话（真实文件）", "加入收藏"},
+                new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
                     final YuelRepo r = YuelRepo.get(FilesActivity.this);
-                    if (w == 0) {
+                    if (w == 0) { YuelPreview.show(FilesActivity.this, it); return; }
+                    if (w == 1) {
                         final List<YuelModels.Conv> cs = r.db().convs(0);
                         String[] names = new String[cs.size()];
                         for (int i = 0; i < cs.size(); i++) names[i] = cs.get(i).name;
                         new androidx.appcompat.app.AlertDialog.Builder(FilesActivity.this).setTitle("选择会话")
                             .setItems(names, new android.content.DialogInterface.OnClickListener() {
                                 @Override public void onClick(android.content.DialogInterface d2, int x) {
-                                    r.send(cs.get(x).id, "📎 " + it.name + " | " + it.path, 3);
-                                    toast("文件消息已通过 YEC 加密发送");
+                                    boolean ok = r.sendMedia(cs.get(x).id, new java.io.File(it.path),
+                                            it.kind == YuelStorage.IMG ? 1 : 3, it.name);
+                                    toast(ok ? "真实文件已发送（TCP + YEC 索引）" : "发送失败");
                                 }
                             }).show();
                     } else { r.addFavorite("file", it.path, it.name, it.path); toast("已加入收藏"); }

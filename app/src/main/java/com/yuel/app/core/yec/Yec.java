@@ -102,11 +102,17 @@ public final class Yec {
         try { deliveryOk = deliveryOk && pend != null; } finally { if (pend != null) pend.close(); }
         n = check(fail, n, "未送达补发退避契约", deliveryOk);
         n = check(fail, n, "二维码签名与编解码契约", com.yuel.app.net.YuelQr.selfTest());
-        n = check(fail, n, "装扮生效映射契约", com.yuel.app.ui.YuelDress.selfTest(c));
+        n = check(fail, n, "装扮分类独立槽位契约", com.yuel.app.ui.YuelDress.selfTest(c));
         // 2.9.1：媒体绑定/转账幂等真实往返、业务闭环状态可读
         n = check(fail, n, "媒体绑定与转账幂等契约", com.yuel.app.data.YuelDb.get(c).mediaSelfTest());
         n = check(fail, n, "业务闭环状态契约",
                 com.yuel.app.data.YuelRepo.get(c).status().contains("到账"));
+        // 3.0.0：领取式单据状态机、四类装扮互不覆盖、媒体预览、局域网实时通话
+        n = check(fail, n, "红包单据状态机契约", com.yuel.app.data.YuelDb.get(c).purseSelfTest());
+        n = check(fail, n, "媒体预览与缩略图契约", com.yuel.app.ui.YuelPreview.selfTest(c));
+        n = check(fail, n, "局域网通话引擎契约", com.yuel.app.net.YuelCall.selfTest());
+        n = check(fail, n, "领取与退还闭环契约",
+                com.yuel.app.data.YuelRepo.get(c).status().contains("单据"));
         return new Result(n - fail.size(), n, fail);
     }
 

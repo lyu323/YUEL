@@ -219,6 +219,10 @@ public final class UiKit {
             if (bm != null) {
                 ImageView im = new ImageView(c);
                 im.setImageBitmap(bm); im.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                final String previewPath = path, previewName = disp;
+                im.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { YuelPreview.show(c, previewPath, previewName); }
+                });
                 GradientDrawable bg = YuelDress.bubble(c, mine, 16);
                 im.setBackground(bg);
                 holder.addView(im, new LinearLayout.LayoutParams(dp(c, 170), dp(c, 170)));
@@ -329,7 +333,12 @@ public final class UiKit {
         mid.addView(text(c, sub, 11, YuelDress.bubbleText(c, mine), false));
         v.addView(mid);
         if (f.exists()) v.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { openFile(c, path, name); }
+            @Override public void onClick(View x) {
+                int k = com.yuel.app.data.YuelStorage.kindOf(name);
+                if (k == com.yuel.app.data.YuelStorage.IMG || k == com.yuel.app.data.YuelStorage.VID)
+                    YuelPreview.show(c, path, name);
+                else openFile(c, path, name);
+            }
         });
         return v;
     }
@@ -364,16 +373,33 @@ public final class UiKit {
         });
         return v;
     }
-    /** 转账/红包卡片：显示真实金额与备注，与本地账本一致 */
-    private static LinearLayout transferCard(Context c, boolean mine, String s, boolean gift) {
-        double amt = 0; String note = "", from = "";
+    /** 3.0.0 转账/红包卡片：显示真实金额、备注与单据状态；接收方点「领取」才入账 */
+    private static LinearLayout transferCard(final Context c, boolean mine, final String s, boolean gift) {
+        double amt = 0; String note = "", from = "", tid = "";
         try {
             org.json.JSONObject o = new org.json.JSONObject(s == null ? "" : s);
-            amt = o.optDouble("amt", 0); note = o.optString("note", ""); from = o.optString("from", "");
+            amt = o.optDouble("amt", 0); note = o.optString("note", "");
+            from = o.optString("from", ""); tid = o.optString("tid", "");
         } catch (Exception ignored) {}
+        final com.yuel.app.data.YuelModels.Purse p = tid.isEmpty() ? null
+                : com.yuel.app.data.YuelDb.get(c).purse(tid);
+        String state = p == null ? "" : p.state;
+        String tag;
+        if (com.yuel.app.data.YuelDb.P_CLAIMED.equals(state)) tag = "已领取 · 已到账";
+        else if (com.yuel.app.data.YuelDb.P_REFUNDED.equals(state)) tag = "已退还";
+        else if (com.yuel.app.data.YuelDb.P_EXPIRED.equals(state)) tag = "已过期 · 未入账";
+        else if (com.yuel.app.data.YuelDb.P_PENDING.equals(state)) {
+            long left = Math.max(0, p.expire - System.currentTimeMillis());
+            tag = (p.direction != null && p.direction.equals("in") ? "待领取 · 点击领取" : "等待对方领取")
+                    + " · 剩余 " + (left / 3600000L) + " 小时";
+        } else tag = "待领取";
+
         LinearLayout v = new LinearLayout(c); v.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable gd = new GradientDrawable();
-        gd.setColors(new int[]{0xFFFFB84D, 0xFFF08A2E}); gd.setCornerRadius(dp(c, 16));
+        boolean dim = com.yuel.app.data.YuelDb.P_REFUNDED.equals(state)
+                || com.yuel.app.data.YuelDb.P_EXPIRED.equals(state);
+        gd.setColors(dim ? new int[]{0xFFB9AFA6, 0xFFA99A90} : new int[]{0xFFFFB84D, 0xFFF08A2E});
+        gd.setCornerRadius(dp(c, 16));
         v.setBackground(gd); v.setPadding(dp(c, 15), dp(c, 12), dp(c, 15), dp(c, 12));
         v.addView(text(c, gift ? "🧧 红包" : "💸 转账", 13, 0xFFFFFFFF, true));
         TextView money = text(c, "¥ " + String.format(java.util.Locale.CHINA, "%.2f", amt),
@@ -382,6 +408,39 @@ public final class UiKit {
         mp.topMargin = dp(c, 6); money.setLayoutParams(mp); v.addView(money);
         v.addView(text(c, (note.isEmpty() ? "无备注" : note)
                 + (from.isEmpty() ? "" : " · " + from), 11, 0xEEFFFFFF, false));
+        TextView st = text(c, tag, 12, 0xFFFFFFFF, true);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+        sp.topMargin = dp(c, 6); st.setLayoutParams(sp); v.addView(st);
+
+        if (p != null && com.yuel.app.data.YuelDb.P_PENDING.equals(state)) {
+            final boolean receivable = "in".equals(p.direction);
+            final String fTid = tid;
+            v.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View x) {
+                    if (receivable) {
+                        new androidx.appcompat.app.AlertDialog.Builder(c).setTitle("领取")
+                            .setMessage("领取后将记入本机钱包账本，确认领取？")
+                            .setPositiveButton("领取", new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int w) {
+                                    boolean ok = com.yuel.app.data.YuelRepo.get(c).claimTransfer(fTid);
+                                    android.widget.Toast.makeText(c, ok ? "领取成功，已到账" : "已过期或已领取",
+                                            android.widget.Toast.LENGTH_SHORT).show();
+                                }
+                            }).setNegativeButton("取消", null).show();
+                    } else {
+                        new androidx.appcompat.app.AlertDialog.Builder(c).setTitle("未领取")
+                            .setMessage("对方尚未领取，24 小时后自动退还。可立即撤回并原路退款。")
+                            .setPositiveButton("撤回并退还", new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int w) {
+                                    boolean ok = com.yuel.app.data.YuelRepo.get(c).cancelTransfer(fTid);
+                                    android.widget.Toast.makeText(c, ok ? "已退还" : "状态已变化",
+                                            android.widget.Toast.LENGTH_SHORT).show();
+                                }
+                            }).setNegativeButton("关闭", null).show();
+                    }
+                }
+            });
+        }
         return v;
     }
 

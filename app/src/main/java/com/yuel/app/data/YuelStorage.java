@@ -21,7 +21,7 @@ public final class YuelStorage {
         public final String name, path, group;
         public final long size, ts;
         public final int kind;
-        Item(String name, String path, String group, long size, long ts, int kind) {
+        public Item(String name, String path, String group, long size, long ts, int kind) {
             this.name = name; this.path = path; this.group = group;
             this.size = size; this.ts = ts; this.kind = kind;
         }
@@ -34,6 +34,7 @@ public final class YuelStorage {
         File root = c.getFilesDir();
         scan(new File(root, "yuel_files"), "局域网接收", out);
         scan(new File(root, "yuel_images"), "App 内图片", out);
+        scan(new File(root, "yuel_media"), "聊天媒体", out);
         Collections.sort(out, new Comparator<Item>() {
             @Override public int compare(Item a, Item b) { return Long.compare(b.ts, a.ts); }
         });

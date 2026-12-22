@@ -41,6 +41,13 @@ public final class YuelModels {
         public int avatar, active;
         public long ts;
     }
+    /** 3.0.0 红包/转账单据：direction=out(我发出)/in(我收到)，state=pending/claimed/refunded/expired */
+    public static final class Purse {
+        public String tid, direction, note, peer, conv, mid, state;
+        public double amt;
+        public int gift;
+        public long ts, expire, claimTs;
+    }
     public static final class Peer {
         public String id, name, ip;
         public long lastSeen;

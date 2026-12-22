@@ -62,7 +62,11 @@ public final class YuShield {
                 + "\n个性装扮真正作用于聊天气泡、头像框与挂件，YU盾 报告新增系统与链路状态"
                 + "\n2.9.1 加号面板移到输入栏下方（微信式两页 2×4 网格）；图片/视频/文件改真实 TCP 字节流 + 索引消息绑定"
                 + "\n位置改结构化卡片可打开地图；转账/红包本机扣款同时发加密到账包，对端按 tid 幂等入账"
-                + "\nYEC 自检新增媒体绑定与转账幂等、业务闭环状态两项契约", safe);
+                + "\nYEC 自检新增媒体绑定与转账幂等、业务闭环状态两项契约"
+                + "\n3.0.0 红包/转账改为发出→对方领取才入账、24h 未领自动退还，claim/expire 控制包复用 ack 补发"
+                + "\n装扮拆成气泡/头像框/主题/挂件四个独立槽位，应用一类不覆盖另一类"
+                + "\n文件页/相册/聊天气泡统一真实缩略图与可放大预览，视频取首帧、文档交给系统 App"
+                + "\n新增局域网实时通话：信令 UDP、音频 PCM、摄像头 NV21→JPEG、MediaProjection 共享屏幕", safe);
         r.add("系统与链路守护", "前台服务 " + (com.yuel.app.net.YuelService.up() ? "已常驻" : "未启动")
                 + " · " + YuelTransport.get().status()
                 + "\n" + com.yuel.app.ui.YuelDress.status(c)
@@ -72,6 +76,17 @@ public final class YuShield {
                 + "\n媒体已发 " + YuelTransport.get().mediaSent() + " 文件"
                 + "\n加号面板位于输入栏下方 · 图片/视频/文件 TCP 实传 · 位置/转账结构化到账",
                 safe);
+        r.add("红包与转账守护", "待领取 " + com.yuel.app.data.YuelDb.get(c).purseCount(
+                    com.yuel.app.data.YuelDb.P_PENDING) + " · 已领取 "
+                + com.yuel.app.data.YuelDb.get(c).purseCount(com.yuel.app.data.YuelDb.P_CLAIMED)
+                + " · 已退还 " + com.yuel.app.data.YuelDb.get(c).purseCount(
+                    com.yuel.app.data.YuelDb.P_REFUNDED)
+                + "\n领取 claim / 到期 expire 控制包纳入未送达指数退避补发，24h 扫描自动原路退款"
+                + "\n聊天卡片显示待领取/已领取/已退还/已过期，钱包单据区可直接领取或撤回", safe);
+        r.add("实时通话与装扮守护", com.yuel.app.net.YuelCall.get().status()
+                + "\n" + com.yuel.app.ui.YuelDress.status(c)
+                + "\n语音 AudioRecord/AudioTrack · 视频 Camera NV21→JPEG · 共享屏幕 MediaProjection+ImageReader"
+                + "\n四类装扮槽位独立，换头像框不影响已用气泡；图片/视频/文件统一可缩放预览", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -79,7 +94,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 14
+        return SIGNATURE.contains("1.0.0") && r.size() >= 16
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

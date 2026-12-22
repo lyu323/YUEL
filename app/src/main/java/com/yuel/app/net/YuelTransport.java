@@ -37,6 +37,7 @@ public final class YuelTransport {
     public synchronized void start(Context ctx) {
         if (running) return;
         c = ctx.getApplicationContext();
+        YuelCall.get().attach(c);
         running = true;
         try {
             WifiManager w = (WifiManager) c.getSystemService(Context.WIFI_SERVICE);
@@ -64,6 +65,7 @@ public final class YuelTransport {
             @Override public void run() {
                 while (running) {
                     try { YuelRepo.get(c).retryUndelivered(); } catch (Throwable ignored) {}
+                    try { YuelRepo.get(c).checkRefunds(); } catch (Throwable ignored) {}
                     try { Thread.sleep(3000L); } catch (InterruptedException ignored) {}
                 }
             }
@@ -256,7 +258,7 @@ public final class YuelTransport {
     public int mediaSent() { return mediaSent; }
 
     public String status() {
-        return "YuelTransport/2.9.1 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/3.0.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()

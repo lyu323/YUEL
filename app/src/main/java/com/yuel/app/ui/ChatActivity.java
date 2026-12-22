@@ -192,10 +192,10 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     private static final int[] I1 = {R.drawable.ic_panel_album,R.drawable.ic_panel_camera,
             R.drawable.ic_panel_call,R.drawable.ic_panel_pin,R.drawable.ic_panel_hongbao,
             R.drawable.ic_panel_gift,R.drawable.ic_panel_transfer,R.drawable.ic_panel_file};
-    private static final String[] P2 = {"视频通话","语音","收款码","扫一扫","收藏","名片","卡包","设置"};
-    private static final int[] I2 = {R.drawable.ic_panel_video,R.drawable.ic_panel_mic,
+    private static final String[] P2 = {"视频通话","共享屏幕","收款码","扫一扫","收藏","名片","卡包","设置"};
+    private static final int[] I2 = {R.drawable.ic_panel_video,R.drawable.ic_panel_cards,
             R.drawable.ic_panel_qr,R.drawable.ic_panel_scan,R.drawable.ic_panel_favorite,
-            R.drawable.ic_panel_card,R.drawable.ic_panel_cards,R.drawable.ic_panel_settings};
+            R.drawable.ic_panel_card,R.drawable.ic_panel_gift,R.drawable.ic_panel_settings};
     private void setupPlusPanel() {
         plusPanel = findViewById(R.id.plus_panel);
         plusPager = findViewById(R.id.plus_pager);
@@ -312,8 +312,9 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         if ("收藏".equals(label)) { FeatureActivity.open(this, "favorite"); return; }
         if ("卡包".equals(label)) { FeatureActivity.open(this, "cards"); return; }
         if ("设置".equals(label)) { startActivity(new Intent(this, SettingsActivity.class)); return; }
-        if ("视频通话".equals(label)) { videoEntry(); return; }
-        if ("语音通话".equals(label)) callBoundary(label);
+        if ("视频通话".equals(label)) { startCall(com.yuel.app.net.YuelCall.K_VIDEO); return; }
+        if ("语音通话".equals(label)) { startCall(com.yuel.app.net.YuelCall.K_VOICE); return; }
+        if ("共享屏幕".equals(label)) { startCall(com.yuel.app.net.YuelCall.K_SCREEN); return; }
     }
     /** 通话能力边界说明，不假装实现了不存在的 VoIP */
     private void callBoundary(String label) {
@@ -326,16 +327,19 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                 }
             }).setNegativeButton("关闭", null).show();
     }
-    /** 视频入口：直接发真实视频文件，或查看通话能力边界（不假装实现了 VoIP） */
-    private void videoEntry() {
-        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("视频")
-            .setItems(new String[]{"发送视频文件（真实 TCP 传输）", "视频通话能力说明"},
-                new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        if (w == 0) pickVideo(); else callBoundary("视频通话");
-                    }
-                }).show();
+    /** 发起真实局域网通话：校验对端可达 → UDP 邀请信令 → 全屏通话页（音频/摄像头/屏幕采集） */
+    private void startCall(String kind) {
+        YuelRepo r = YuelRepo.get(this);
+        YuelModels.Conv cv = r.conv(convId);
+        String peer = cv == null || cv.peerId == null ? "" : cv.peerId;
+        if (peer.isEmpty() || peer.startsWith("u_")) { toast("当前会话没有可直接呼叫的局域网对端"); return; }
+        String err = com.yuel.app.net.YuelCall.get().invite(this, peer, kind);
+        if (!err.isEmpty()) { toast(err); return; }
+        Intent i = new Intent(this, CallActivity.class);
+        i.putExtra("mode", "outgoing"); i.putExtra("kind", kind);
+        startActivity(i);
     }
+
     /** 转账/红包：本机扣款 + 加密到账包，对端收到后自动入账 */
     private void moneyDialog(final String title, final boolean gift) {
         final LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);

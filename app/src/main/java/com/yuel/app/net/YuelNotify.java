@@ -15,7 +15,45 @@ import com.yuel.app.ui.ChatActivity;
 /** 真实消息通知：后台收包也能看到新消息，点击进入对应会话。 */
 public final class YuelNotify {
     private static final String CH = "yuel_lan_msg";
+    private static final String CH_CALL = "yuel_lan_call";
     private YuelNotify() {}
+
+    /** 3.0.0 来电：高优先级全屏意图，锁屏/后台也能拉起通话页 */
+    public static void showCall(Context c, String callId, String name, String kind) {
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(CH_CALL, "YUEL 来电",
+                        NotificationManager.IMPORTANCE_HIGH);
+                ch.setDescription("局域网语音/视频/共享屏幕来电");
+                nm.createNotificationChannel(ch);
+            }
+            Intent i = new Intent(c, com.yuel.app.ui.CallActivity.class);
+            i.putExtra("mode", "incoming"); i.putExtra("kind", kind); i.putExtra("call", callId);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getActivity(c, 20260101, i, flags);
+            String label = "screen".equals(kind) ? "共享屏幕邀请" : "video".equals(kind) ? "视频通话" : "语音通话";
+            NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_CALL)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(name + " 邀请你" + label)
+                    .setContentText("点击接听或拒绝 · YUEL 局域网实时通话")
+                    .setPriority(NotificationCompat.PRIORITY_MAX)
+                    .setCategory(NotificationCompat.CATEGORY_CALL)
+                    .setAutoCancel(true)
+                    .setFullScreenIntent(pi, true)
+                    .setContentIntent(pi);
+            nm.notify(20260101, b.build());
+        } catch (Throwable ignored) {}
+    }
+    public static void clearCall(Context c) {
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(20260101);
+        } catch (Throwable ignored) {}
+    }
 
     public static void show(Context c, String convId, String name, String text) {
         try {

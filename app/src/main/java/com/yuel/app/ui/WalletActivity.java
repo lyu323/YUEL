@@ -32,7 +32,7 @@ import java.util.Locale;
  *  收款码、扫码付款、账单复制与流水删除全部接真实能力。 */
 public final class WalletActivity extends AppCompatActivity implements YuelBus.Listener {
     private static final int BRAND = 0xFF2D7DFF, GREEN = 0xFF07C160;
-    private LinearLayout box, recentCard;
+    private LinearLayout box, recentCard, purseBox;
     private TextView assetText, balanceText, monthText, cardText, statIn, statOut, statTop;
     private int filter = 0; // 0 全部 1 收入 2 支出 3 充值
 
@@ -126,6 +126,14 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
         root.addView(quick);
         root.addView(UiKit.gap(this, 16));
 
+        // 3.0.0 红包/转账单据：待领取 / 已领取 / 已退还真实状态，点待领取可直接领
+        LinearLayout purseCard = cardBox();
+        purseCard.addView(UiKit.text(this, "红包 / 转账单据", 17, UiKit.text(), true));
+        purseBox = new LinearLayout(this); purseBox.setOrientation(LinearLayout.VERTICAL);
+        purseCard.addView(purseBox);
+        root.addView(purseCard);
+        root.addView(UiKit.gap(this, 16));
+
         // 最近交易卡
         recentCard = cardBox();
         recentCard.addView(UiKit.text(this, "最近交易", 17, UiKit.text(), true));
@@ -148,8 +156,15 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
         render();
         YuelBus.get().register(this);
     }
+    @Override protected void onResume() {
+        super.onResume();
+        try { YuelRepo.get(this).checkRefunds(); } catch (Throwable ignored) {}
+        render();
+    }
     @Override protected void onDestroy() { YuelBus.get().unregister(this); super.onDestroy(); }
-    @Override public void onDataChanged(String reason) { if ("wallet".equals(reason)) render(); }
+    @Override public void onDataChanged(String reason) {
+        if ("wallet".equals(reason) || "message".equals(reason)) render();
+    }
 
     private int dd(int v) { return UiKit.dp(this, v); }
     private GradientDrawable rnd(int color, int r) {
@@ -456,6 +471,51 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
         }
         if (n == 0) box.addView(UiKit.text(this,
                 "暂无交易 · 用转账、红包或充值产生真实流水", 12, UiKit.sub(), false));
+        drawPurses(f);
+    }
+    /** 单据按真实 state 渲染；同一 tid 只入账一次，超时由 checkRefunds 自动退还 */
+    private void drawPurses(SimpleDateFormat f) {
+        if (purseBox == null) return;
+        purseBox.removeAllViews();
+        java.util.List<YuelModels.Purse> ps = YuelRepo.get(this).db().purses(null);
+        if (ps.isEmpty()) {
+            purseBox.addView(UiKit.text(this, "暂无单据 · 转账/红包需对方领取后才到账，24 小时未领自动退还",
+                    12, UiKit.sub(), false));
+            return;
+        }
+        int n = Math.min(6, ps.size());
+        for (int i = 0; i < n; i++) {
+            final YuelModels.Purse p = ps.get(i);
+            String st = com.yuel.app.data.YuelDb.P_PENDING.equals(p.state) ? "待领取"
+                    : com.yuel.app.data.YuelDb.P_CLAIMED.equals(p.state) ? "已领取"
+                    : com.yuel.app.data.YuelDb.P_REFUNDED.equals(p.state) ? "已退还" : "已过期";
+            LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dd(8), 0, dd(8));
+            LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+            mid.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+            mid.addView(UiKit.text(this, ("out".equals(p.direction) ? "发出" : "收到")
+                    + (p.gift == 1 ? "红包" : "转账") + " ¥"
+                    + String.format(Locale.CHINA, "%.2f", p.amt), 14, UiKit.text(), true));
+            mid.addView(UiKit.text(this, f.format(new Date(p.ts)) + " · " + st
+                    + (p.note == null || p.note.isEmpty() ? "" : " · " + p.note), 11, UiKit.sub(), false));
+            row.addView(mid);
+            TextView flag = UiKit.text(this, st, 12,
+                    com.yuel.app.data.YuelDb.P_CLAIMED.equals(p.state) ? GREEN : BRAND, true);
+            if (com.yuel.app.data.YuelDb.P_PENDING.equals(p.state)) {
+                flag.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if ("in".equals(p.direction)) {
+                            boolean ok = YuelRepo.get(WalletActivity.this).claimTransfer(p.tid);
+                            toast(ok ? "领取成功，已到账" : "已过期或状态已变化");
+                        } else {
+                            boolean ok = YuelRepo.get(WalletActivity.this).cancelTransfer(p.tid);
+                            toast(ok ? "已撤回并退还" : "状态已变化");
+                        }
+                    }
+                });
+            }
+            row.addView(flag); purseBox.addView(row);
+        }
     }
     private void toast(String s) { try { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {} }
 }
