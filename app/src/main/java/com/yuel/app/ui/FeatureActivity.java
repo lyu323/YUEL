@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
@@ -18,6 +19,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.yuel.app.R;
+import com.yuel.app.core.yec.YecStabilityGuard;
 import com.yuel.app.data.YuelBus;
 import com.yuel.app.data.YuelDb;
 import com.yuel.app.data.YuelModels;
@@ -30,11 +33,13 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** YUEL 2.1.0 全功能页：所有抽屉/菜单入口都落真实数据或真实系统能力。 */
+/** YUEL 2.6.0 全功能页：所有抽屉/菜单入口都落真实数据或真实系统能力。 */
 public final class FeatureActivity extends Activity implements YuelBus.Listener {
     public static final String KEY = "feature";
     private String feature;
     private LinearLayout box;
+    private int albumTab = 0, favTab = 0;
+    private String albumBucket = "";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -42,16 +47,31 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         if (feature == null) feature = "settings";
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(UiKit.bg());
-        TextView head = UiKit.text(this, title(), 20, UiKit.text(), true);
-        head.setPadding(UiKit.dp(this, 18), UiKit.dp(this, 20), UiKit.dp(this, 18), UiKit.dp(this, 14));
-        root.addView(head);
+        // 顶栏：返回 + 居中标题 + 搜索/更多（与参考图一致）
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setBackgroundColor(UiKit.surface());
+        top.setPadding(dd(16), dd(10), dd(16), dd(10));
+        ImageView back = new ImageView(this); back.setImageResource(R.drawable.ic_back);
+        back.setLayoutParams(new LinearLayout.LayoutParams(dd(24), dd(24)));
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { finish(); } });
+        top.addView(back);
+        TextView head = UiKit.text(this, title(), 18, UiKit.text(), true);
+        head.setGravity(Gravity.CENTER);
+        head.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(head);
+        ImageView action = new ImageView(this);
+        action.setImageResource(R.drawable.ic_more);
+        action.setLayoutParams(new LinearLayout.LayoutParams(dd(22), dd(22)));
+        action.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { render(); } });
+        top.addView(action);
+        root.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        View line = new View(this); line.setBackgroundColor(UiKit.line());
+        root.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dd(1))));
         ScrollView sv = new ScrollView(this); sv.setFillViewport(true);
         box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(UiKit.dp(this, 14), 0, UiKit.dp(this, 14), UiKit.dp(this, 24));
+        box.setPadding(dd(14), dd(12), dd(14), dd(26));
         sv.addView(box); root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
-        TextView back = UiKit.button(this, "返回", UiKit.brand());
-        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { finish(); } });
-        root.addView(back);
         setContentView(root);
         render();
         YuelBus.get().register(this);
@@ -81,15 +101,12 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
     }
 
     private void render() {
+        YecStabilityGuard.guardUi(box, new Runnable() {
+            @Override public void run() { drawFeature(); }
+        });
+    }
+    private void drawFeature() {
         box.removeAllViews();
-        int hr = headerIcon();
-        if (hr != 0) {
-            LinearLayout hc = UiKit.card(this);
-            ImageView iv = new ImageView(this); iv.setImageResource(hr);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(UiKit.dp(this, 48), UiKit.dp(this, 48));
-            p.gravity = Gravity.CENTER_HORIZONTAL;
-            hc.addView(iv, p); box.addView(hc);
-        }
         switch (feature) {
             case "album": album(); break;
             case "favorites": favorites(); break;
@@ -107,20 +124,6 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             case "scans": scans(); break;
             case "settings": startActivity(new Intent(this, SettingsActivity.class)); finish(); break;
             default: box.addView(UiKit.text(this, "未知功能", 14, UiKit.sub(), false));
-        }
-    }
-
-    private int headerIcon() {
-        switch (feature) {
-            case "album": return YuelIcons.of("相册");
-            case "favorites": return YuelIcons.of("收藏");
-            case "cards": return YuelIcons.of("卡包");
-            case "emoji": return YuelIcons.of("表情");
-            case "search": return YuelIcons.of("搜索");
-            case "settings": return YuelIcons.of("设置");
-            case "feed": return YuelIcons.of("相册");
-            case "dress": return YuelIcons.of("设置");
-            default: return 0;
         }
     }
 
@@ -143,44 +146,153 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         box.addView(r);
     }
 
-    // ---------- 相册：MediaStore 真实图片 ----------
+    // ---------- 相册：MediaStore 真实图片 / 视频 / 分组（对应图7） ----------
     private void album() {
-        final YuelRepo r = YuelRepo.get(this);
-        List<String> paths = new ArrayList<>();
+        box.addView(segTabs(new String[]{"全部", "图片", "视频"}, albumTab,
+                new Consumer<Integer>() { @Override public void accept(Integer i) {
+                    albumTab = i; render();
+                }}));
+        final java.util.List<String> imgPaths = new ArrayList<>();
+        final java.util.List<String> imgNames = new ArrayList<>();
+        final java.util.List<String> buckets = new ArrayList<>();
+        final java.util.List<String> vNames = new ArrayList<>();
+        final java.util.List<String> vDur = new ArrayList<>();
         try {
-            String[] proj = {MediaStore.Images.Media._ID, MediaStore.Images.Media.DATA,
-                    MediaStore.Images.Media.DISPLAY_NAME};
-            Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, proj,
-                    null, null, MediaStore.Images.Media.DATE_ADDED + " DESC LIMIT 60");
+            String sel = albumBucket.isEmpty() ? null
+                    : MediaStore.Images.Media.BUCKET_DISPLAY_NAME + "=?";
+            String[] arg = albumBucket.isEmpty() ? null : new String[]{albumBucket};
+            Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DATA,
+                            MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.BUCKET_DISPLAY_NAME},
+                    sel, arg, MediaStore.Images.Media.DATE_ADDED + " DESC LIMIT 60");
             if (c != null) {
-                try { while (c.moveToNext()) { String p = c.getString(1); if (p != null) paths.add(p); } }
-                finally { c.close(); }
+                try { while (c.moveToNext()) {
+                    String p = c.getString(1);
+                    if (p == null) continue;
+                    imgPaths.add(p); imgNames.add(c.getString(2) == null ? "图片" : c.getString(2));
+                    String bk = c.getString(3);
+                    if (bk != null && !buckets.contains(bk)) buckets.add(bk);
+                }} finally { c.close(); }
             }
-        } catch (Exception ignored) {}
-        LinearLayout c = UiKit.card(this);
-        c.addView(UiKit.text(this, "本机相册 " + paths.size() + " 张（真实 MediaStore）", 14, UiKit.brand(), true));
-        int col = 0; LinearLayout line = null;
-        for (final String p : paths) {
-            if (col % 3 == 0) { line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL); c.addView(line); }
-            BitmapFactory.Options o = new BitmapFactory.Options(); o.inSampleSize = 8;
-            Bitmap bm = BitmapFactory.decodeFile(p, o);
-            ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            if (bm != null) iv.setImageBitmap(bm); else iv.setBackground(UiKit.round(0xFFDDE4F0, 8));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiKit.dp(this, 96), 1f);
-            lp.setMargins(UiKit.dp(this, 3), UiKit.dp(this, 3), UiKit.dp(this, 3), UiKit.dp(this, 3));
-            iv.setLayoutParams(lp);
-            iv.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { imageActions(p); }
-            });
-            line.addView(iv); col++;
+        } catch (Throwable ignored) {}
+        try {
+            Cursor c = getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
+                            MediaStore.Video.Media.DURATION},
+                    null, null, MediaStore.Video.Media.DATE_ADDED + " DESC LIMIT 12");
+            if (c != null) {
+                try { while (c.moveToNext()) {
+                    vNames.add(c.getString(1) == null ? "视频" : c.getString(1));
+                    long ms = c.getLong(2);
+                    vDur.add(String.format(Locale.CHINA, "%02d:%02d", ms / 60000, (ms / 1000) % 60));
+                }} finally { c.close(); }
+            }
+        } catch (Throwable ignored) {}
+        boolean showImg = albumTab != 2, showVid = albumTab != 1;
+        TextView cap = UiKit.text(this, (albumBucket.isEmpty() ? "最近使用" : albumBucket) + " · 按时间 ↓",
+                13, UiKit.sub(), false);
+        LinearLayout.LayoutParams capp = new LinearLayout.LayoutParams(-2, -2);
+        capp.bottomMargin = dd(10); cap.setLayoutParams(capp); box.addView(cap);
+        LinearLayout grid = new LinearLayout(this); grid.setOrientation(LinearLayout.VERTICAL);
+        int total = (showImg ? Math.min(imgPaths.size(), 12) : 0) + (showVid ? Math.min(vNames.size(), 3) : 0);
+        LinearLayout line = null;
+        for (int i = 0; i < total; i++) {
+            if (i % 3 == 0) {
+                line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL);
+                grid.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            }
+            final boolean img = i < (showImg ? Math.min(imgPaths.size(), 12) : 0);
+            final int ix = img ? i : i - (showImg ? Math.min(imgPaths.size(), 12) : 0);
+            android.widget.FrameLayout cell = new android.widget.FrameLayout(this);
+            GradientDrawable bgd = rounded(UiKit.surface2(), 12);
+            cell.setBackground(bgd);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, dd(104), 1f);
+            cp.setMargins(dd(3), dd(3), dd(3), dd(3)); cell.setLayoutParams(cp);
+            if (img) {
+                final String path = imgPaths.get(ix);
+                ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                Bitmap bm = YecStabilityGuard.guardBitmap(path, dd(320));
+                if (bm != null) iv.setImageBitmap(bm);
+                else iv.setImageResource(R.drawable.ic_qrcode);
+                cell.addView(iv, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                cell.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { imageActions(path); }
+                });
+            } else {
+                TextView play = UiKit.text(this, "▶", 26, 0xFFFFFFFF, true);
+                play.setGravity(Gravity.CENTER);
+                cell.addView(play, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                TextView dur = UiKit.text(this, vDur.get(ix), 11, 0xFFFFFFFF, true);
+                GradientDrawable dg = rounded(0x99000000, 8);
+                dur.setBackground(dg); dur.setPadding(dd(6), dd(3), dd(6), dd(3));
+                android.widget.FrameLayout.LayoutParams dp2 = new android.widget.FrameLayout.LayoutParams(-2, -2);
+                dp2.gravity = Gravity.END | Gravity.BOTTOM; dp2.rightMargin = dd(6); dp2.bottomMargin = dd(6);
+                cell.addView(dur, dp2);
+                final String vn = vNames.get(ix);
+                cell.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { toast(vn + " · " + vDur.get(ix)); }
+                });
+            }
+            line.addView(cell);
         }
-        box.addView(c);
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(UiKit.text(x.getContext(), "点击图片可：查看大图 / 发送到会话 / 加入收藏", 12, UiKit.sub(), false));
-            x.addView(btn("刷新相册", UiKit.green(), new View.OnClickListener() {
-                @Override public void onClick(View v) { render(); }
-            }));
-        }});
+        box.addView(grid);
+        if (total == 0) box.addView(UiKit.text(this, "本机暂无媒体文件，拍张照或传输文件后即可看到", 12, UiKit.sub(), false));
+        box.addView(UiKit.gap(this, 8));
+
+        // 相册分组：真实 BUCKET 统计
+        LinearLayout albumCard = surfaceCard();
+        albumCard.addView(UiKit.text(this, "相册", 15, UiKit.text(), true));
+        java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        try {
+            Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.Images.Media.BUCKET_DISPLAY_NAME}, null, null, null);
+            if (c != null) {
+                try { while (c.moveToNext()) {
+                    String b = c.getString(0); if (b == null || b.isEmpty()) b = "其他";
+                    Integer n = counts.get(b); counts.put(b, n == null ? 1 : n + 1);
+                }} finally { c.close(); }
+            }
+        } catch (Throwable ignored) {}
+        if (counts.isEmpty()) albumCard.addView(UiKit.text(this, "暂无相册分组", 12, UiKit.sub(), false));
+        int shown = 0;
+        for (java.util.Map.Entry<String, Integer> e : counts.entrySet()) {
+            if (shown++ >= 4) break;
+            final String b = e.getKey();
+            LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, dd(8), 0, dd(8));
+            r.addView(colorBadge("▧", 0xFF5B9BFF, 40));
+            LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+            mp.leftMargin = dd(12); mid.setLayoutParams(mp);
+            mid.addView(UiKit.text(this, b, 14, UiKit.text(), true));
+            mid.addView(UiKit.text(this, e.getValue() + " 张 · 本机真实媒体", 11, UiKit.sub(), false));
+            r.addView(mid);
+            TextView go = UiKit.text(this, "›", 20, UiKit.sub(), false); r.addView(go);
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { albumBucket = b; albumTab = 1; render(); }
+            });
+            albumCard.addView(r);
+        }
+        box.addView(albumCard);
+        TextView manage = UiKit.text(this, "管理相册", 13, UiKit.sub(), false);
+        manage.setGravity(Gravity.CENTER);
+        manage.setPadding(0, dd(6), 0, dd(6));
+        manage.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                StringBuilder sb = new StringBuilder();
+                for (java.util.Map.Entry<String, Integer> e : counts.entrySet())
+                    sb.append(e.getKey()).append("  ").append(e.getValue()).append(" 张\n");
+                new androidx.appcompat.app.AlertDialog.Builder(FeatureActivity.this)
+                    .setTitle("本机相册分组（真实 MediaStore）")
+                    .setMessage(sb.length() == 0 ? "暂无分组" : sb.toString())
+                    .setPositiveButton("显示全部", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) {
+                            albumBucket = ""; albumTab = 0; render();
+                        }
+                    }).setNegativeButton("关闭", null).show();
+            }
+        });
+        box.addView(manage);
     }
     private void imageActions(final String path) {
         final String name = path.substring(path.lastIndexOf('/') + 1);
@@ -190,8 +302,7 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
                     YuelRepo r = YuelRepo.get(FeatureActivity.this);
                     if (w == 0) {
                         ImageView iv = new ImageView(FeatureActivity.this);
-                        BitmapFactory.Options o = new BitmapFactory.Options(); o.inSampleSize = 2;
-                        Bitmap bm = BitmapFactory.decodeFile(path, o);
+                        Bitmap bm = YecStabilityGuard.guardBitmap(path, dd(1100));
                         if (bm != null) iv.setImageBitmap(bm);
                         new androidx.appcompat.app.AlertDialog.Builder(FeatureActivity.this)
                             .setView(iv).setPositiveButton("关闭", null).show();
@@ -220,28 +331,100 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             }).show();
     }
 
-    // ---------- 收藏：真实表 ----------
+    // ---------- 收藏：真实 favorites 表 + 分类筛选（对应图8） ----------
     private void favorites() {
         final YuelRepo r = YuelRepo.get(this);
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(UiKit.text(x.getContext(), "收藏 " + r.db().favorites().size() + " 条（SQLite 真实记录）",
-                    14, UiKit.brand(), true));
-        }});
-        for (final YuelModels.Favorite f : r.db().favorites()) {
-            LinearLayout c = UiKit.card(this);
-            c.addView(UiKit.text(this, f.title.isEmpty() ? f.kind : f.title, 15, UiKit.text(), true));
-            TextView t = UiKit.text(this, f.content, 12, UiKit.sub(), false);
-            t.setPadding(0, UiKit.dp(this, 6), 0, UiKit.dp(this, 6)); c.addView(t);
-            c.addView(UiKit.text(this, new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(f.ts))
-                    + " · " + f.kind, 11, UiKit.sub(), false));
-            TextView del = btn("删除", UiKit.red(), new View.OnClickListener() {
-                @Override public void onClick(View v) { r.deleteFavorite(f.id); toast("已删除"); }
+        box.addView(segTabs(new String[]{"全部", "链接", "文件"}, favTab,
+                new Consumer<Integer>() { @Override public void accept(Integer i) {
+                    favTab = i; render();
+                }}));
+        final List<YuelModels.Favorite> fs = r.db().favorites();
+        LinearLayout c = surfaceCard();
+        java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("M月d日", Locale.CHINA);
+        long bytes = 0;
+        int shown = 0;
+        for (final YuelModels.Favorite f : fs) {
+            String title = f.title == null || f.title.isEmpty() ? f.kind : f.title;
+            String content = f.content == null ? "" : f.content;
+            bytes += (title + content).getBytes().length;
+            boolean link = "link".equals(f.kind) || content.startsWith("http");
+            if (favTab == 1 && !link) continue;
+            if (favTab == 2 && link) continue;
+            String low = title.toLowerCase(Locale.ROOT);
+            int color; String sym;
+            if (link) { color = 0xFF4C9BFF; sym = "↗"; }
+            else if (low.endsWith(".pdf")) { color = 0xFFFF6A5E; sym = "▤"; }
+            else if (low.endsWith(".zip") || low.endsWith(".rar") || low.endsWith(".7z")) { color = 0xFFFFA72B; sym = "+"; }
+            else if (low.endsWith(".xls") || low.endsWith(".xlsx")) { color = 0xFF20C88A; sym = "▦"; }
+            else if (content.contains("录音") || low.contains("录音") || low.endsWith(".mp3")) { color = 0xFF9B6BFF; sym = "♪"; }
+            else { color = 0xFF5B9BFF; sym = "★"; }
+            LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dd(9), 0, dd(9));
+            row.addView(colorBadge(sym, color, 46));
+            LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+            mp.leftMargin = dd(14); mid.setLayoutParams(mp);
+            mid.addView(UiKit.text(this, title, 15, UiKit.text(), true));
+            mid.addView(UiKit.text(this, day.format(new Date(f.ts)), 12, UiKit.sub(), false));
+            row.addView(mid);
+            TextView more = UiKit.text(this, "⋮", 20, UiKit.sub(), false); row.addView(more);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { favoriteActions(f); }
             });
-            c.addView(del); box.addView(c);
+            c.addView(row);
+            if (shown++ < fs.size() - 1) {
+                View ln = new View(this); ln.setBackgroundColor(UiKit.line());
+                c.addView(ln, new LinearLayout.LayoutParams(-1, Math.max(1, dd(1))));
+            }
         }
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(UiKit.text(x.getContext(), "长按聊天消息、动态或相册图片均可加入收藏", 12, UiKit.sub(), false));
-        }});
+        if (shown == 0) c.addView(UiKit.text(this, "暂无收藏，长按聊天消息或点击「新建收藏」", 12, UiKit.sub(), false));
+        box.addView(c);
+        TextView foot = UiKit.text(this, String.format(Locale.CHINA,
+                "共 %d 项收藏 · 占用 %.1f KB（文本记录，SQLite 真实落库）", fs.size(), bytes / 1024f),
+                12, UiKit.sub(), false);
+        foot.setPadding(dd(4), dd(2), dd(4), dd(16)); box.addView(foot);
+        TextView add = UiKit.text(this, "新建收藏", 15, UiKit.brand(), true);
+        GradientDrawable ad = rounded(0xFFEAF2FF, 14); add.setBackground(ad);
+        add.setGravity(Gravity.CENTER); add.setPadding(dd(14), dd(12), dd(14), dd(12));
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
+        ap.gravity = Gravity.CENTER_HORIZONTAL; add.setLayoutParams(ap);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { newFavorite(); }
+        });
+        box.addView(add);
+    }
+    private void favoriteActions(final YuelModels.Favorite f) {
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(f.title)
+            .setMessage(f.content)
+            .setItems(new String[]{"复制内容", "删除收藏"}, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    if (w == 0) {
+                        try { ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                                .setText(f.content); toast("已复制"); } catch (Throwable ignored) {}
+                    } else {
+                        YuelRepo.get(FeatureActivity.this).deleteFavorite(f.id);
+                        toast("已删除"); render();
+                    }
+                }
+            }).show();
+    }
+    private void newFavorite() {
+        LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dd(20), dd(8), dd(20), 0);
+        final EditText t = new EditText(this); t.setHint("标题"); t.setTextColor(UiKit.text());
+        final EditText c = new EditText(this); c.setHint("内容 / 链接"); c.setTextColor(UiKit.text());
+        l.addView(t); l.addView(c);
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("新建收藏（真实落库）").setView(l)
+            .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    String title = t.getText().toString().trim(), content = c.getText().toString().trim();
+                    if (title.isEmpty() && content.isEmpty()) { toast("请输入内容"); return; }
+                    YuelRepo.get(FeatureActivity.this).addFavorite(
+                            content.startsWith("http") ? "link" : "note", "",
+                            title.isEmpty() ? "新建收藏" : title, content);
+                    toast("已保存"); render();
+                }
+            }).setNegativeButton("取消", null).show();
     }
 
     // ---------- 卡包：真实 CRUD ----------
@@ -304,27 +487,124 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         box.addView(c);
     }
 
-    // ---------- 会员中心：真实状态 ----------
+    // ---------- 会员中心：深色会员卡 + 权益网格 + 真实续费账本（对应图4） ----------
     private void member() {
         final YuelRepo r = YuelRepo.get(this);
         final boolean on = "1".equals(r.setting("member", "1"));
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(UiKit.text(x.getContext(), on ? "SVIP8 · 已开通" : "普通用户", 20, UiKit.brand(), true));
-            x.addView(UiKit.text(x.getContext(), "会员状态写入设置表，抽屉徽章与个人卡实时联动", 12, UiKit.sub(), false));
-        }});
-        String[] rights = {"👑 专属徽章", "🎨 个性装扮", "🖤 黑金专属图标", "📶 局域网加速通道", "💾 收藏容量不限", "🛡️ YU盾 安全报告"};
-        LinearLayout c = UiKit.card(this);
-        c.addView(UiKit.text(this, "会员权益", 15, UiKit.text(), true));
-        for (String s : rights) c.addView(UiKit.text(this, (on ? "✔ " : "○ ") + s, 13, UiKit.sub(), false));
-        box.addView(c);
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(btn(on ? "关闭会员（真实切换）" : "开通 / 续期 SVIP8", UiKit.brand(), new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    r.setSetting("member", on ? "0" : "1");
-                    YuelBus.get().post("member"); toast(on ? "已关闭会员" : "已开通 SVIP8");
-                }
-            }));
-        }});
+        String exp = r.setting("member_expire", "");
+        // 深色渐变会员卡
+        android.widget.FrameLayout hero = new android.widget.FrameLayout(this);
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF1A2848, 0xFF0E1630, 0xFF101A33});
+        gd.setCornerRadius(dd(20)); hero.setBackground(gd);
+        hero.setPadding(dd(20), dd(18), dd(20), dd(22));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+        hp.bottomMargin = dd(16); hero.setLayoutParams(hp);
+        LinearLayout hb = new LinearLayout(this); hb.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout topline = new LinearLayout(this); topline.setOrientation(LinearLayout.HORIZONTAL);
+        TextView yl = UiKit.text(this, "YUEL", 20, 0xFFFFFFFF, true);
+        topline.addView(yl);
+        TextView st = UiKit.text(this, on ? "SVIP 已开通至 " + (exp.isEmpty() ? "长期" : exp)
+                : "SVIP 未开通", 13, 0xFFE8D8A8, false);
+        LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(0, -2, 1f);
+        stp.gravity = Gravity.END | Gravity.CENTER_VERTICAL; st.setGravity(Gravity.END);
+        st.setLayoutParams(stp); topline.addView(st);
+        hb.addView(topline);
+        hb.addView(UiKit.gap(this, 22));
+        LinearLayout nameRow = new LinearLayout(this); nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.addView(UiKit.text(this, r.selfName(), 30, 0xFFFFFFFF, true));
+        TextView badge = colorBadge("◆", 0xFFE0B558, 34);
+        LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(dd(34), dd(34));
+        bp2.leftMargin = dd(12); badge.setLayoutParams(bp2); nameRow.addView(badge);
+        hb.addView(nameRow);
+        hb.addView(UiKit.text(this, "会员状态写入设置表，抽屉徽章与个人卡实时联动", 11, 0xFF9AA8C4, false));
+        hero.addView(hb);
+        box.addView(hero);
+        // 五项权益圆形图标
+        LinearLayout quick = new LinearLayout(this); quick.setOrientation(LinearLayout.HORIZONTAL);
+        quick.setBackground(rounded(UiKit.surface(), 16));
+        quick.setPadding(dd(8), dd(14), dd(8), dd(14));
+        LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(-1, -2);
+        qp.bottomMargin = dd(16); quick.setLayoutParams(qp);
+        String[] qs = {"专属标识", "超大文件", "消息漫游", "个性装扮", "客服优先"};
+        String[] qsym = {"✓", "▣", "◉", "◈", "☺"};
+        int[] qc = {0xFF7A6BFF, 0xFFFFA72B, 0xFF4C9BFF, 0xFF9B6BFF, 0xFFFFC24B};
+        for (int i = 0; i < qs.length; i++) {
+            LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
+            v.setGravity(Gravity.CENTER_HORIZONTAL);
+            v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView circle = colorBadge(qsym[i], qc[i], 42);
+            circle.setLayoutParams(new LinearLayout.LayoutParams(dd(42), dd(42)));
+            v.addView(circle);
+            TextView lab = UiKit.text(this, qs[i], 11, UiKit.text(), false);
+            lab.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-1, -2);
+            lp2.topMargin = dd(7); lab.setLayoutParams(lp2); v.addView(lab);
+            quick.addView(v);
+        }
+        box.addView(quick);
+        box.addView(UiKit.text(this, "会员权益", 16, UiKit.text(), true));
+        box.addView(UiKit.gap(this, 8));
+        String[][] rights = {
+            {"专属标识", "抽屉与个人卡展示 SVIP 徽章", "✓", "0xFF20C88A"},
+            {"权益系统", "YEC/1 与 YU盾 完整自检报告", "♥", "0xFF4C9BFF"},
+            {"个性漫游", "局域网与蓝牙双链路消息可达", "↗", "0xFFFF6A5E"},
+            {"个性装扮", "双图标 / 主题 / 头像真实切换", "◆", "0xFFFFA72B"},
+            {"解保支付", "钱包本地账本收支与充值记账", "↓", "0xFF5B8DFF"},
+        };
+        for (String[] rr : rights) {
+            LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(rounded(UiKit.surface(), 14));
+            row.setPadding(dd(14), dd(12), dd(14), dd(12));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            rp.bottomMargin = dd(8); row.setLayoutParams(rp);
+            row.addView(colorBadge(rr[2], android.graphics.Color.parseColor("#" + rr[3].substring(2)), 40));
+            LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+            mp.leftMargin = dd(12); mid.setLayoutParams(mp);
+            mid.addView(UiKit.text(this, rr[0], 14, UiKit.text(), true));
+            mid.addView(UiKit.text(this, rr[1], 11, UiKit.sub(), false));
+            row.addView(mid);
+            row.addView(on ? outlinePill("已解锁", 0xFFB08A3E) : outlinePill("去开通", UiKit.brand()));
+            box.addView(row);
+        }
+        box.addView(UiKit.gap(this, 6));
+        // 金色渐变续费按钮：真实写设置表 + 本地账本
+        TextView renew = UiKit.text(this, "续费会员 · ¥18/月", 17, 0xFF6B4A12, true);
+        GradientDrawable rg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFFF7DFA6, 0xFFE8BE62});
+        rg.setCornerRadius(dd(999)); renew.setBackground(rg);
+        renew.setGravity(Gravity.CENTER); renew.setPadding(dd(14), dd(14), dd(14), dd(14));
+        LinearLayout.LayoutParams rrp = new LinearLayout.LayoutParams(-1, -2);
+        rrp.topMargin = dd(8); renew.setLayoutParams(rrp);
+        renew.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { renewMember(); }
+        });
+        box.addView(renew);
+        TextView note = UiKit.text(this, "本地账本记账，无真实扣费 · 可随时关闭会员", 11, UiKit.sub(), false);
+        note.setGravity(Gravity.CENTER); note.setPadding(0, dd(10), 0, dd(4)); box.addView(note);
+        TextView off = UiKit.text(this, on ? "关闭会员（真实切换）" : "了解会员状态", 12, UiKit.brand(), false);
+        off.setGravity(Gravity.CENTER);
+        off.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!on) { toast("当前为普通用户"); return; }
+                r.setSetting("member", "0"); YuelBus.get().post("member");
+                toast("已关闭会员"); render();
+            }
+        });
+        box.addView(off);
+    }
+    private void renewMember() {
+        YuelRepo r = YuelRepo.get(this);
+        r.setSetting("member", "1");
+        String exp = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+                .format(new Date(System.currentTimeMillis() + 365L * 24 * 3600 * 1000));
+        r.setSetting("member_expire", exp);
+        r.pay("会员续费 · SVIP8", 18.0, "本地账本记账，不产生真实资金");
+        YuelBus.get().post("member"); YuelBus.get().post("wallet");
+        toast("已续期至 " + exp + "，¥18 记入本地账本"); render();
     }
 
     // ---------- 个性装扮：真实主题/图标/头像 ----------
@@ -581,7 +861,8 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         LinearLayout c = UiKit.card(this);
         c.addView(UiKit.text(this, "局域网 / 蓝牙链路", 15, UiKit.text(), true));
         c.addView(UiKit.text(this, t.status(), 11, UiKit.sub(), false));
-        c.addView(UiKit.text(this, com.yuel.app.net.YuelBt.get().status(), 11, UiKit.sub(), false));
+        c.addView(UiKit.text(this, com.yuel.app.net.YuelBt.get().status()
+                + " · MAC 绑定 " + com.yuel.app.net.YuelBt.get().boundCount() + " 台", 11, UiKit.sub(), false));
         c.addView(UiKit.text(this, "本端身份 " + r.selfId() + " · 昵称 " + r.selfName(), 11, UiKit.sub(), false));
         for (YuelModels.Peer p : r.db().peers())
             c.addView(UiKit.text(this, "对端 " + p.name + " · " + p.id + " · " + p.ip, 11, UiKit.sub(), false));
@@ -635,6 +916,66 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         } finally { cu.close(); }
         if (n == 0) c.addView(UiKit.text(this, "暂无扫码记录", 12, UiKit.sub(), false));
         box.addView(c);
+    }
+
+    // ---------- 2.6.0 通用美化组件 ----------
+    private int dd(int v) { return UiKit.dp(this, v); }
+    private GradientDrawable rounded(int color, int r) {
+        GradientDrawable d = new GradientDrawable(); d.setColor(color);
+        d.setCornerRadius(dd(r)); return d;
+    }
+    private LinearLayout surfaceCard() {
+        LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable d = rounded(UiKit.surface(), 16);
+        d.setStroke(Math.max(1, dd(1)), UiKit.line());
+        l.setBackground(d); l.setPadding(dd(16), dd(14), dd(16), dd(14));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dd(12); l.setLayoutParams(p);
+        return l;
+    }
+    /** 分段 tab：全部/图片/视频 等，蓝色选中，点击回调真实筛选 */
+    private LinearLayout segTabs(final String[] names, int sel, final Consumer<Integer> on) {
+        LinearLayout bar = new LinearLayout(this); bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(rounded(UiKit.surface2(), 14));
+        bar.setPadding(dd(4), dd(4), dd(4), dd(4));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.bottomMargin = dd(14); bar.setLayoutParams(bp);
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            TextView t = UiKit.text(this, names[i], 13, i == sel ? 0xFFFFFFFF : UiKit.text(), i == sel);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dd(8), dd(9), dd(8), dd(9));
+            if (i == sel) t.setBackground(rounded(UiKit.brand(), 11));
+            t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { on.accept(idx); }
+            });
+            bar.addView(t);
+        }
+        return bar;
+    }
+    /** 彩色圆角方块图标（白色几何符号，无外部素材依赖） */
+    private TextView colorBadge(String symbol, int color, int size) {
+        TextView t = UiKit.text(this, symbol, size >= 40 ? 24 : 17, 0xFFFFFFFF, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(rounded(color, size >= 40 ? 12 : 999));
+        t.setLayoutParams(new LinearLayout.LayoutParams(dd(size), dd(size)));
+        return t;
+    }
+    private TextView outlinePill(String s, int color) {
+        TextView t = UiKit.text(this, s, 12, color, true);
+        GradientDrawable d = rounded(UiKit.surface2(), 999);
+        d.setStroke(Math.max(1, dd(1)), color);
+        t.setBackground(d); t.setGravity(Gravity.CENTER);
+        t.setPadding(dd(12), dd(6), dd(12), dd(6));
+        return t;
+    }
+    private TextView wideButton(String s, int color, View.OnClickListener l) {
+        TextView t = UiKit.text(this, s, 15, 0xFFFFFFFF, true);
+        t.setBackground(rounded(color, 16)); t.setGravity(Gravity.CENTER);
+        t.setPadding(dd(14), dd(13), dd(14), dd(13));
+        t.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        t.setOnClickListener(l); return t;
     }
 
     private void toast(String s) { try { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {} }

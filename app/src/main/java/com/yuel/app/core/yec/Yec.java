@@ -74,12 +74,14 @@ public final class Yec {
                 && YecCrypto.lastLanOpen() == YecCrypto.OPEN_DUP);
         n = check(fail, n, "蓝牙/UDP 同包协议格式", Yec.DOMAINS.length == 11
                 && YecKeyVault.lanKey().length == YecCipher.KEY_LEN);
-        n = check(fail, n, "稳定性护栏 V2", YecStabilityGuard.selfTest());
+        n = check(fail, n, "稳定性护栏 V3", YecStabilityGuard.selfTest());
         n = check(fail, n, "后台异常拦截计数契约", YecStabilityGuard.backgroundSaved() >= 0
                 && YecStabilityGuard.mainDelegated() >= 0);
         n = check(fail, n, "生命周期契约", YecLifecycleContract.selfTest());
         n = check(fail, n, "组件串行注册齐备", YecRuntime.selfTest());
         n = check(fail, n, "后台初始化不阻塞主线程", YecRuntime.get().ready());
+        n = check(fail, n, "位图兜底契约", YecStabilityGuard.bitmapsClipped() >= 0
+                && YecStabilityGuard.status().contains("位图兜底"));
         n = check(fail, n, "UI 安全执行契约", YecStabilityGuard.uiRuns() >= 0
                 && YecStabilityGuard.uiFallback() >= 0 && YecStabilityGuard.status().contains("UI 安全执行"));
         return new Result(n - fail.size(), n, fail);

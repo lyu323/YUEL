@@ -188,59 +188,88 @@ public final class UiKit {
     }
     private static int brandSoft() { return dark ? 0xFF26334A : 0xFFEAF2FF; }
 
-    /** 聊天气泡：mine 右蓝 / peer 左主题色；type 0=文字 1=图片 2=语音 3=文件 */
+    /** 聊天气泡：mine 右蓝 / peer 左主题色；type 0=文字 1=图片 2=语音 3=文件
+     *  气泡放进 weight=1 的横向容器里，长 URL 只在容器内换行，不会被挤出屏幕；
+     *  链接自动可点；图片消息显示真实降采样缩略图；送达标志在气泡下方右对齐。 */
     public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant) {
         return bubble(c, mine, type, s, variant, false);
     }
     public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant, boolean delivered) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(mine ? Gravity.END : Gravity.START);
-        row.setPadding(0, dp(c, 7), 0, dp(c, 7));
+        row.setPadding(0, dp(c, 5), 0, dp(c, 5));
         if (!mine) {
             FrameLayout a = avatar(c, "友", variant, 0);
             a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
         }
-        View body;
+        LinearLayout holder = new LinearLayout(c);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        holder.setGravity(mine ? Gravity.END : Gravity.START);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, -2, 1f);
+        hp.leftMargin = dp(c, 8); hp.rightMargin = dp(c, 8);
+        holder.setLayoutParams(hp);
+
         if (type == 1) {
-            body = new View(c); body.setBackground(round(0xFFC8A87A, 16));
-            body.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 116), dp(c, 150)));
+            // 图片消息：body 形如 "🖼 名称 | 路径"，真实缩略图由降采样解码得到
+            String path = s == null ? "" : s;
+            int bar = path.lastIndexOf('|');
+            if (bar >= 0) path = path.substring(bar + 1).trim();
+            android.graphics.Bitmap bm = com.yuel.app.core.yec.YecStabilityGuard.guardBitmap(path, dp(c, 420));
+            if (bm != null) {
+                ImageView im = new ImageView(c);
+                im.setImageBitmap(bm); im.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                GradientDrawable bg = round(mine ? brand() : surface(), 16);
+                im.setBackground(bg);
+                holder.addView(im, new LinearLayout.LayoutParams(dp(c, 170), dp(c, 170)));
+            } else {
+                holder.addView(textBubble(c, mine, "🖼 图片消息"));
+            }
         } else if (type == 3) {
-            TextView t = text(c, "📎 " + s, 13, mine ? 0xFFFFFFFF : text(), false);
-            t.setBackground(round(mine ? brand() : surface(), 16));
-            t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10)); t.setMaxWidth(dp(c, 240));
-            body = t;
+            holder.addView(textBubble(c, mine, "📎 " + (s == null ? "文件" : s)));
         } else if (type == 2) {
             LinearLayout v = new LinearLayout(c);
             v.setOrientation(LinearLayout.HORIZONTAL); v.setGravity(Gravity.CENTER_VERTICAL);
             v.setBackground(round(brand(), 16));
-            v.setPadding(dp(c, 12), dp(c, 9), dp(c, 12), dp(c, 9));
+            v.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
             ImageView sp = new ImageView(c); sp.setImageResource(R.drawable.ic_speaker);
             v.addView(sp, new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18)));
-            TextView t = text(c, s, 13, 0xFFFFFFFF, true);
+            TextView t = text(c, s == null ? "语音" : s, 13, 0xFFFFFFFF, true);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
             tp.leftMargin = dp(c, 8); t.setLayoutParams(tp); v.addView(t);
-            body = v;
+            holder.addView(v, new LinearLayout.LayoutParams(-2, -2));
         } else {
-            TextView t = text(c, s, 15, mine ? 0xFFFFFFFF : text(), false);
-            t.setBackground(round(mine ? brand() : surface(), 16));
-            t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10)); t.setMaxWidth(dp(c, 240));
-            body = t;
+            holder.addView(textBubble(c, mine, s == null ? "" : s));
         }
-        LinearLayout.LayoutParams bp = body.getLayoutParams() instanceof LinearLayout.LayoutParams
-                ? (LinearLayout.LayoutParams) body.getLayoutParams() : new LinearLayout.LayoutParams(-2, -2);
-        bp.leftMargin = dp(c, 8); bp.rightMargin = dp(c, 8);
-        row.addView(body, bp);
-        if (delivered && mine) {
-            TextView flag = text(c, "已送达", 10, sub(), false);
+        if (mine) {
+            TextView flag = text(c, delivered ? "已送达" : "发送中", 10, sub(), false);
             LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-2, -2);
-            fp.rightMargin = dp(c, 4); fp.gravity = Gravity.BOTTOM;
-            row.addView(flag, fp);   // 放在气泡与头像之间，不再顶到最右侧
+            fp.topMargin = dp(c, 3); fp.rightMargin = dp(c, 2);
+            fp.gravity = Gravity.END;
+            holder.addView(flag, fp);  // 送达标志不再放在气泡与头像之间
         }
+        row.addView(holder, hp);
         if (mine) {
             FrameLayout a = avatar(c, "我", 0, 0);
             a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
         }
         return row;
+    }
+    private static TextView textBubble(Context c, boolean mine, String s) {
+        TextView t = text(c, s, 15, mine ? 0xFFFFFFFF : text(), false);
+        t.setBackground(round(mine ? brand() : surface(), 16));
+        t.setPadding(dp(c, 13), dp(c, 10), dp(c, 13), dp(c, 10));
+        t.setMaxWidth(dp(c, 250));
+        t.setLineSpacing(dp(c, 2), 1f);
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            t.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+            t.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        }
+        t.setLinkTextColor(mine ? 0xFFDCE9FF : brand());
+        try { android.text.util.Linkify.addLinks(t, android.text.util.Linkify.WEB_URLS); }
+        catch (Throwable ignored) {}
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        t.setLayoutParams(p);
+        return t;
     }
 
     public static LinearLayout reportCard(Context c, String title, String detail, int levelColor) {

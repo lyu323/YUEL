@@ -14,12 +14,16 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
 
-/** YUEL 2.5.0 蓝牙局域网通信：RFCOMM 服务端监听 + 已配对设备自动连接 +
+/** YUEL 2.6.0 蓝牙局域网通信：RFCOMM 服务端监听 + 已配对设备自动连接 +
  *  与 UDP 完全相同的 JSON/YEC 包走蓝牙链路，收包统一交给 YuelRepo.onPacket。
- *  与 WiFi 链路互为冗余：任一链路可达即可收发，ack 与重发机制跨链路复用。 */
+ *  完善点：每条链路独立异步写出队列（不阻塞调用线程）、链路就绪即互报 HELLO、
+ *  peerId↔MAC 绑定、断链 socket 与句柄回收、链路状态可诊断。 */
 public final class YuelBt {
     private static final UUID SPP = UUID.fromString("6f2c8b10-3a5d-4e71-9c63-7b1d2e4a8f90");
     private static final YuelBt I = new YuelBt();
@@ -28,7 +32,8 @@ public final class YuelBt {
     private BluetoothAdapter adapter;
     private volatile boolean running = false;
     private final List<Link> links = new ArrayList<>();
-    private volatile long btSent = 0, btReceived = 0;
+    private final Map<String, String> macOf = new ConcurrentHashMap<>(); // peerId → 蓝牙 MAC
+    private volatile long btSent = 0, btReceived = 0, btDropped = 0;
     private volatile String state = "未启动";
     private YuelBt() {}
 
@@ -99,56 +104,85 @@ public final class YuelBt {
         if (sk == null) return;
         final Link l = new Link(sk);
         links.add(l);
+        // 独立写出线程：调用方只入队，永不因蓝牙写阻塞卡住（X100 ANR/闪退防护）
+        Thread w = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    PrintWriter out = new PrintWriter(new java.io.OutputStreamWriter(
+                            sk.getOutputStream(), "UTF-8"), true);
+                    l.out = out;
+                    helloFor(l);  // out 就绪后立刻互报 HELLO，修复旧版首包丢失
+                    while (l.alive && running) {
+                        String s = l.queue.take();
+                        if (s == null) break;
+                        out.println(s);
+                        if (out.checkError()) { l.alive = false; break; }
+                        btSent++;
+                    }
+                } catch (Throwable ignored) { l.alive = false; }
+                close(l);
+            }
+        }, "yuel-bt-write");
+        w.setDaemon(true); w.start();
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 try {
                     BufferedReader in = new BufferedReader(new InputStreamReader(sk.getInputStream(), "UTF-8"));
-                    l.out = new PrintWriter(new java.io.OutputStreamWriter(sk.getOutputStream(), "UTF-8"), true);
                     String line;
                     while ((line = in.readLine()) != null) {
                         btReceived++;
                         YuelRepo.get(c).onPacket(line, "bt:" + l.mac);
                     }
-                } catch (Exception ignored) {}
-                l.alive = false;
-                synchronized (YuelBt.this) { links.remove(l); }
+                } catch (Throwable ignored) {}
+                close(l);
             }
-        }, "yuel-bt-link");
+        }, "yuel-bt-read");
         t.setDaemon(true); t.start();
-        // 新链路建立即互报 HELLO，让对端进入 peers 表
-        sendHelloTo(l);
+    }
+    private synchronized void close(Link l) {
+        l.alive = false;
+        l.queue.clear();
+        try { l.sk.close(); } catch (Throwable ignored) {}
+        links.remove(l);
     }
     private static final class Link {
-        final BluetoothSocket sk; final String mac; volatile boolean alive = true; PrintWriter out;
+        final BluetoothSocket sk; final String mac; volatile boolean alive = true;
+        volatile PrintWriter out;
+        final LinkedBlockingQueue<String> queue = new LinkedBlockingQueue<>();
         Link(BluetoothSocket s) { sk = s; mac = s.getRemoteDevice() == null ? "" : s.getRemoteDevice().getAddress(); }
     }
 
-    /** 向所有已建立蓝牙链路广播一个 JSON 包（一行一包） */
+    /** 向所有已建立蓝牙链路广播一个 JSON 包（一行一包，异步入队） */
     public synchronized void send(String json) {
         if (json == null) return;
         List<Link> copy = new ArrayList<>(links);
         for (Link l : copy) {
-            if (l.alive && l.out != null) {
-                l.out.println(json);
-                if (!l.out.checkError()) btSent++;
-            }
+            if (l.alive && !l.queue.offer(json)) btDropped++;
         }
     }
     public synchronized void sendToMac(String mac, String json) {
         List<Link> copy = new ArrayList<>(links);
-        for (Link l : copy) if (l.mac.equals(mac) && l.alive && l.out != null) { l.out.println(json); btSent++; return; }
+        for (Link l : copy) if (l.mac.equals(mac) && l.alive) { if (!l.queue.offer(json)) btDropped++; return; }
         send(json); // 指定链路已断开时退回全链路，避免 ack 丢失
     }
-    private synchronized void sendHelloTo(Link l) {
-        if (l.out == null || c == null) return;
+    /** 记录 peerId 与蓝牙 MAC 的映射，供诊断与定向回执使用 */
+    public void bind(String peerId, String mac) {
+        if (peerId != null && !peerId.isEmpty() && mac != null && !mac.isEmpty()) macOf.put(peerId, mac);
+    }
+    public String macOf(String peerId) { return peerId == null ? null : macOf.get(peerId); }
+    public int boundCount() { return macOf.size(); }
+
+    private void helloFor(Link l) {
+        if (c == null) return;
         try {
             YuelRepo r = YuelRepo.get(c);
             JSONObject j = new JSONObject();
             j.put("t", "hello"); j.put("id", r.selfId()); j.put("from", r.selfId());
             j.put("name", r.selfName()); j.put("reply", 0);
             j.put("status", r.setting("status", "在线"));
-            l.out.println(j.toString()); btSent++;
-        } catch (Exception ignored) {}
+            j.put("via", "bt");
+            if (!l.queue.offer(j.toString())) btDropped++;
+        } catch (Throwable ignored) {}
     }
     public void sendHello() {
         if (c == null) return;
@@ -158,17 +192,20 @@ public final class YuelBt {
             j.put("t", "hello"); j.put("id", r.selfId()); j.put("from", r.selfId());
             j.put("name", r.selfName()); j.put("reply", 1);
             j.put("status", r.setting("status", "在线"));
+            j.put("via", "bt");
             send(j.toString());
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
     }
 
     public String status() {
         synchronized (this) {
-            return "蓝牙 " + state + " · 链路 " + links.size() + " 条 · 发 " + btSent + " / 收 " + btReceived;
+            return "蓝牙 " + state + " · 链路 " + links.size() + " 条 · 绑定 " + macOf.size() + " 台"
+                    + " · 发 " + btSent + " / 收 " + btReceived + " · 丢弃 " + btDropped;
         }
     }
     public int linkCount() { synchronized (this) { return links.size(); } }
     public boolean running() { return running; }
     public long btSent() { return btSent; }
     public long btReceived() { return btReceived; }
+    public long btDropped() { return btDropped; }
 }

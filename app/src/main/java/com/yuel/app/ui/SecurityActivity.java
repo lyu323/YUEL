@@ -40,7 +40,7 @@ public final class SecurityActivity extends AppCompatActivity {
             list.addView(UiKit.reportCard(this, it.title, it.detail,
                     YuShieldPolicy.levelColor(it.level)));
         }
-        TextView v = UiKit.text(this, "YUEL 2.5.0 · " + Yec.SIGNATURE + " · " + YuShield.SIGNATURE,
+        TextView v = UiKit.text(this, "YUEL 2.6.0 · " + Yec.SIGNATURE + " · " + YuShield.SIGNATURE,
                 12, UiKit.SUB, false);
         v.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 8), 0, UiKit.dp(this, 20));
         list.addView(v);

@@ -40,7 +40,7 @@ import com.yuel.app.net.YuelTransport;
 
 import java.util.List;
 
-/** YUEL 2.5.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
+/** YUEL 2.6.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
 public final class MainActivity extends AppCompatActivity implements YuelBus.Listener {
     private View[] pages = new View[4];
     private FrameLayout content;
@@ -486,7 +486,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
     private void onDrawerItem(String n) {
         switch (n) {
             case "钱包": startActivity(new Intent(this, WalletActivity.class)); break;
-            case "文件": startActivity(new Intent(this, TransferActivity.class)); break;
+            case "文件": startActivity(new Intent(this, FilesActivity.class)); break;
             case "相册": FeatureActivity.open(this, "album"); break;
             case "收藏": FeatureActivity.open(this, "favorites"); break;
             case "会员中心": FeatureActivity.open(this, "member"); break;

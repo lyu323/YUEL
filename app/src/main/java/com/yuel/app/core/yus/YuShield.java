@@ -43,7 +43,9 @@ public final class YuShield {
                 + "\n钱包：本地账本收支统计 + 充值（渠道记账）/收款码/扫码付款 + 流水增删"
                 + "\nUI：功能图标透明主体、导航艺术图标两态、聊天时间分隔与真实会话操作"
                 + "\n2.5.0 扫码取景遮罩/扫描线/点按对焦、钱包渐变余额卡/筛选流水/账单复制"
-                + "\n渲染兜底 guardUi 已接入扫码与钱包重绘路径", safe);
+                + "\n渲染兜底 guardUi 已接入扫码与钱包重绘路径"
+                + "\n2.6.0 真实文件系统（本地目录/MediaStore/StatFs）、相册与收藏分类、会员权益账本"
+                + "\n蓝牙异步写队列与 MAC 绑定、位图降采样兜底 guardBitmap、聊天气泡长链接修复", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -53,7 +55,7 @@ public final class YuShield {
         YuShieldReport r = report(c);
         return SIGNATURE.contains("1.0.0") && r.size() == 12
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
-                && YecStabilityGuard.status().contains("v2")
+                && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");
     }
     public static String status(Context c) { return SIGNATURE + " · " + report(c).brief(); }

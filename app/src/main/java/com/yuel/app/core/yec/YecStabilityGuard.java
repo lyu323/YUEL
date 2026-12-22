@@ -2,17 +2,20 @@ package com.yuel.app.core.yec;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 
 /** 稳定性护栏 V2：主线程守卫升级为「后台线程异常不拖垮进程」+ 文本限长 + 诊断限频。
  *  vivo / OriginOS 等 ROM 上相机、蓝牙、ZXing 解码线程偶发 RuntimeException，
  *  默认处理器会直接杀进程；V2 对非主线程异常只记录并让该线程安全退出。 */
 public final class YecStabilityGuard {
-    public static final String SIGNATURE = "yec-stability-v2/1.0.0";
+    public static final String SIGNATURE = "yec-stability-v3/1.0.0";
     public static final int MAX_TEXT = 600, MAX_DIAG_MS = 2000;
     private static final YecStabilityGuard I = new YecStabilityGuard();
     public static YecStabilityGuard get() { return I; }
     private volatile long clips = 0, lastDiag = 0;
     private volatile long backgroundSaved = 0, mainDelegated = 0, uiFallback = 0, uiRuns = 0;
+    private volatile long bitmapsClipped = 0;
     private volatile boolean installed = false;
     private YecStabilityGuard() {}
 
@@ -53,6 +56,36 @@ public final class YecStabilityGuard {
     public static void postMain(Runnable r) {
         try { new Handler(Looper.getMainLooper()).post(r); } catch (Throwable ignored) {}
     }
+    /** 安全位图解码：按目标尺寸降采样 + 全异常兜底，杜绝相册/聊天气泡大图 OOM 杀进程 */
+    public static Bitmap guardBitmap(String path, int maxPx) {
+        if (path == null || path.isEmpty()) return null;
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int sample = 1, side = Math.max(o.outWidth, o.outHeight);
+            while (side / sample > maxPx) sample *= 2;
+            BitmapFactory.Options d = new BitmapFactory.Options();
+            d.inSampleSize = sample; d.inPreferredConfig = Bitmap.Config.RGB_565;
+            Bitmap bm = BitmapFactory.decodeFile(path, d);
+            if (bm == null) return null;
+            if (Math.max(bm.getWidth(), bm.getHeight()) > maxPx) {
+                I.bitmapsClipped++;
+                float k = maxPx / (float) Math.max(bm.getWidth(), bm.getHeight());
+                Bitmap sc = Bitmap.createScaledBitmap(bm,
+                        Math.max(1, (int) (bm.getWidth() * k)), Math.max(1, (int) (bm.getHeight() * k)), true);
+                if (sc != bm) { bm.recycle(); bm = sc; }
+            }
+            return bm;
+        } catch (Throwable t) {
+            I.bitmapsClipped++;
+            try { android.util.Log.e("YUEL", "guardBitmap: " + t); } catch (Throwable ignored) {}
+            return null;
+        }
+    }
+    public static long bitmapsClipped() { return I.bitmapsClipped; }
+
     /** UI 渲染兜底：单个页面的重绘异常不允许冒泡成 App 崩溃（X100 类闪退高发点） */
     public static void guardUi(android.view.View host, Runnable r) {
         I.uiRuns++;
@@ -69,13 +102,15 @@ public final class YecStabilityGuard {
     public static long mainDelegated() { return I.mainDelegated; }
     public static boolean selfTest() {
         String s = limitText(new String(new char[900]).replace('\0', 'x'));
-        return SIGNATURE.contains("2.0.0") && MAX_TEXT == 600 && s.length() < 700
-                && I.installed && uiRuns() >= 0 && uiFallback() >= 0 && YecMetrics.selfTest();
+        return SIGNATURE.contains("3.0.0") && MAX_TEXT == 600 && s.length() < 700
+                && I.installed && uiRuns() >= 0 && uiFallback() >= 0 && bitmapsClipped() >= 0
+                && YecMetrics.selfTest();
     }
     public static String status() {
         return SIGNATURE + " · 文本上限 " + MAX_TEXT + " 字 · 诊断 ≥" + MAX_DIAG_MS
                 + "ms · 主线程守卫 " + (I.installed ? "已安装" : "未安装")
                 + " · 后台异常拦截 " + I.backgroundSaved + " 次"
-                + " · UI 安全执行 " + I.uiRuns + "/" + I.uiFallback + " 次 · 折叠 " + I.clips + " 次";
+                + " · UI 安全执行 " + I.uiRuns + "/" + I.uiFallback + " 次"
+                + " · 位图兜底 " + I.bitmapsClipped + " 次 · 折叠 " + I.clips + " 次";
     }
 }

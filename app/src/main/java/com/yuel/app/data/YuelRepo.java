@@ -197,11 +197,24 @@ public final class YuelRepo {
             if ("hello".equals(t)) {
                 String pid = j.optString("id", "");
                 if (pid.isEmpty()) return;
+                String via = j.optString("via", "");
+                boolean bt = "bt".equals(via) || (ip != null && ip.startsWith("bt:"));
+                String effIp = ip == null ? "" : ip;
+                if (bt) {
+                    String mac = ip != null && ip.startsWith("bt:") ? ip.substring(3) : "";
+                    if (!mac.isEmpty()) com.yuel.app.net.YuelBt.get().bind(pid, mac);
+                    // 蓝牙发现不覆盖 WiFi 已学到的真实 IP，避免 UDP 单播被 bt: 地址毒化
+                    android.database.Cursor old = db.raw("SELECT ip FROM peers WHERE id=?", new String[]{pid});
+                    String keep = null;
+                    try { if (old.moveToFirst()) keep = old.getString(0); } finally { old.close(); }
+                    if (keep != null && !keep.startsWith("bt:")) effIp = keep;
+                    else if (mac.isEmpty()) effIp = "";
+                }
                 ContentValues v = new ContentValues();
                 v.put("id", pid); v.put("name", j.optString("name", "YUEL 用户"));
-                v.put("ip", ip); v.put("last_seen", System.currentTimeMillis());
+                v.put("ip", effIp); v.put("last_seen", System.currentTimeMillis());
                 db.put("peers", v);
-                if (j.optInt("reply", 0) == 1) YuelTransport.get().sendHello(false, ip);
+                if (j.optInt("reply", 0) == 1 && !bt) YuelTransport.get().sendHello(false, ip);
                 YuelBus.get().post("peer");
                 return;
             }

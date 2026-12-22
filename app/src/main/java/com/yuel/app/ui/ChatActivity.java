@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.yuel.app.R;
 import com.yuel.app.core.yec.YecLifecycleContract;
+import com.yuel.app.core.yec.YecStabilityGuard;
 import com.yuel.app.data.YuelBus;
 import com.yuel.app.data.YuelModels;
 import com.yuel.app.data.YuelRepo;
@@ -22,7 +23,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** 聊天页：消息来自 SQLite，发送走 YEC 加密 + WiFi/蓝牙双链路；含时间分隔与真实会话操作。 */
+/** 聊天页（2.6.0 重制）：消息来自 SQLite，发送走 YEC 加密 + WiFi/蓝牙双链路；含时间分隔与真实会话操作。 */
 public class ChatActivity extends AppCompatActivity implements YuelBus.Listener {
     protected String convId;
     private LinearLayout msgList;
@@ -60,6 +61,10 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                 render();
             }
         });
+        View plus = findViewById(R.id.btn_plus);
+        if (plus != null) plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { plusMenu(); }
+        });
         View emoji = findViewById(R.id.btn_emoji);
         if (emoji != null) emoji.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { FeatureActivity.openForResult(ChatActivity.this, "emoji", 77); }
@@ -69,6 +74,9 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     }
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == 78 && res == RESULT_OK && data != null && data.getData() != null) {
+            sendPickedImage(data.getData());
+        }
         if (req == 77 && res == RESULT_OK && data != null) {
             String e = data.getStringExtra("emoji");
             if (e != null) input.setText(input.getText().toString() + e);
@@ -98,6 +106,11 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
 
     protected void render() {
         if (msgList == null) return;
+        YecStabilityGuard.guardUi(msgList, new Runnable() {
+            @Override public void run() { drawMessages(); }
+        });
+    }
+    private void drawMessages() {
         msgList.removeAllViews();
         updateState();
         final java.util.List<YuelModels.Message> ms = YuelRepo.get(this).db().messages(convId);
@@ -108,8 +121,13 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             if (prev == 0 || m.ts - prev > 5 * 60 * 1000L) {
                 TextView sep = UiKit.text(this, f.format(new Date(m.ts)), 11, UiKit.sub(), false);
                 sep.setGravity(Gravity.CENTER);
-                sep.setPadding(0, UiKit.dp(this, 8), 0, UiKit.dp(this, 8));
-                sep.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                android.graphics.drawable.GradientDrawable sd = UiKit.round(UiKit.surface2(), 999);
+                sep.setBackground(sd);
+                sep.setPadding(UiKit.dp(this, 10), UiKit.dp(this, 4), UiKit.dp(this, 10), UiKit.dp(this, 4));
+                LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(-2, -2);
+                sp2.gravity = Gravity.CENTER_HORIZONTAL;
+                sp2.topMargin = UiKit.dp(this, 8); sp2.bottomMargin = UiKit.dp(this, 8);
+                sep.setLayoutParams(sp2);
                 msgList.addView(sep);
             }
             prev = m.ts;
@@ -135,6 +153,41 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         scroll.post(new Runnable() {
             @Override public void run() { scroll.fullScroll(View.FOCUS_DOWN); }
         });
+    }
+
+    /** 输入栏 + 号：图片 / 文件 / 二维码 / 会话信息，全部接真实能力 */
+    private void plusMenu() {
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("更多")
+            .setItems(new String[]{"发送图片", "发送文件（局域网 TCP）", "我的二维码", "会话信息"},
+                new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        if (w == 0) pickImage();
+                        else if (w == 1) startActivity(new Intent(ChatActivity.this, TransferActivity.class));
+                        else if (w == 2) startActivity(new Intent(ChatActivity.this, QrActivity.class));
+                        else more();
+                    }
+                }).show();
+    }
+    private void pickImage() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(Intent.createChooser(i, "选择图片"), 78);
+    }
+    /** 图片落到私有目录后按既有 YEC 图片消息协议发送（缩略图来自真实文件） */
+    private void sendPickedImage(android.net.Uri u) {
+        try {
+            java.io.File dir = new java.io.File(getFilesDir(), "yuel_images");
+            if (!dir.exists()) dir.mkdirs();
+            String name = "img_" + System.currentTimeMillis() + ".jpg";
+            java.io.File out = new java.io.File(dir, name);
+            java.io.InputStream in = getContentResolver().openInputStream(u);
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
+            byte[] b = new byte[8192]; int n;
+            while ((n = in.read(b)) > 0) fo.write(b, 0, n);
+            fo.close(); in.close();
+            YuelRepo.get(this).send(convId, "🖼 " + name + " | " + out.getAbsolutePath(), 1);
+            toast("图片消息已通过 YEC 加密发送"); render();
+        } catch (Throwable t) { toast("发送图片失败"); }
     }
 
     /** 会话操作：真实查看/清记录/删会话 */
