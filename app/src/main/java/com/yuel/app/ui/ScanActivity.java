@@ -58,8 +58,10 @@ public final class ScanActivity extends AppCompatActivity {
         root.addView(history);
         setContentView(root);
         renderHistory();
-        if (getIntent().getBooleanExtra("pick", false)) pickImage();
-        else if (b == null) startActivity(new Intent(this, CameraScanActivity.class));
+        if (getIntent().getBooleanExtra("manual", false)) manual();
+        else if (getIntent().getBooleanExtra("pick", false)) pickImage();
+        else if (b == null && !getIntent().getBooleanExtra("no_camera", false))
+            startActivity(new Intent(this, CameraScanActivity.class));
     }
     @Override protected void onResume() { super.onResume(); renderHistory(); }
 

@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** YUEL 2.4.0 蓝牙局域网通信：RFCOMM 服务端监听 + 已配对设备自动连接 +
+/** YUEL 2.5.0 蓝牙局域网通信：RFCOMM 服务端监听 + 已配对设备自动连接 +
  *  与 UDP 完全相同的 JSON/YEC 包走蓝牙链路，收包统一交给 YuelRepo.onPacket。
  *  与 WiFi 链路互为冗余：任一链路可达即可收发，ack 与重发机制跨链路复用。 */
 public final class YuelBt {

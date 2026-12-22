@@ -40,7 +40,7 @@ import com.yuel.app.net.YuelTransport;
 
 import java.util.List;
 
-/** YUEL 2.4.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
+/** YUEL 2.5.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
 public final class MainActivity extends AppCompatActivity implements YuelBus.Listener {
     private View[] pages = new View[4];
     private FrameLayout content;

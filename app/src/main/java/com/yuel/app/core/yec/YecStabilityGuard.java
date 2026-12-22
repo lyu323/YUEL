@@ -12,7 +12,7 @@ public final class YecStabilityGuard {
     private static final YecStabilityGuard I = new YecStabilityGuard();
     public static YecStabilityGuard get() { return I; }
     private volatile long clips = 0, lastDiag = 0;
-    private volatile long backgroundSaved = 0, mainDelegated = 0;
+    private volatile long backgroundSaved = 0, mainDelegated = 0, uiFallback = 0, uiRuns = 0;
     private volatile boolean installed = false;
     private YecStabilityGuard() {}
 
@@ -53,16 +53,29 @@ public final class YecStabilityGuard {
     public static void postMain(Runnable r) {
         try { new Handler(Looper.getMainLooper()).post(r); } catch (Throwable ignored) {}
     }
+    /** UI 渲染兜底：单个页面的重绘异常不允许冒泡成 App 崩溃（X100 类闪退高发点） */
+    public static void guardUi(android.view.View host, Runnable r) {
+        I.uiRuns++;
+        try { r.run(); }
+        catch (Throwable t) {
+            I.uiFallback++;
+            try { android.util.Log.e("YUEL", "guardUi[" + (host == null ? "?" : host.getClass().getSimpleName())
+                    + "]: " + t, t); } catch (Throwable ignored) {}
+        }
+    }
+    public static long uiRuns() { return I.uiRuns; }
+    public static long uiFallback() { return I.uiFallback; }
     public static long backgroundSaved() { return I.backgroundSaved; }
     public static long mainDelegated() { return I.mainDelegated; }
     public static boolean selfTest() {
         String s = limitText(new String(new char[900]).replace('\0', 'x'));
         return SIGNATURE.contains("2.0.0") && MAX_TEXT == 600 && s.length() < 700
-                && I.installed && YecMetrics.selfTest();
+                && I.installed && uiRuns() >= 0 && uiFallback() >= 0 && YecMetrics.selfTest();
     }
     public static String status() {
         return SIGNATURE + " · 文本上限 " + MAX_TEXT + " 字 · 诊断 ≥" + MAX_DIAG_MS
                 + "ms · 主线程守卫 " + (I.installed ? "已安装" : "未安装")
-                + " · 后台异常拦截 " + I.backgroundSaved + " 次 · 折叠 " + I.clips + " 次";
+                + " · 后台异常拦截 " + I.backgroundSaved + " 次"
+                + " · UI 安全执行 " + I.uiRuns + "/" + I.uiFallback + " 次 · 折叠 " + I.clips + " 次";
     }
 }

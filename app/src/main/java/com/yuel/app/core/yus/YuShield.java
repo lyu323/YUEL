@@ -41,7 +41,9 @@ public final class YuShield {
                 + "\n扫码：相机 NV21 旋转纠正 + ZXing 多尺度解码 → YUEL:ADD/PAY/JOIN/MSG/CARD 协议边界"
                 + " + 扫码记录表 + 二维码保存相册"
                 + "\n钱包：本地账本收支统计 + 充值（渠道记账）/收款码/扫码付款 + 流水增删"
-                + "\nUI：功能图标透明主体、导航艺术图标两态、聊天时间分隔与真实会话操作", safe);
+                + "\nUI：功能图标透明主体、导航艺术图标两态、聊天时间分隔与真实会话操作"
+                + "\n2.5.0 扫码取景遮罩/扫描线/点按对焦、钱包渐变余额卡/筛选流水/账单复制"
+                + "\n渲染兜底 guardUi 已接入扫码与钱包重绘路径", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;

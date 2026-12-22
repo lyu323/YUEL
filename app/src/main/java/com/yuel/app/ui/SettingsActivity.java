@@ -70,8 +70,8 @@ public final class SettingsActivity extends AppCompatActivity {
         add(card, "安全中心（YEC/1 与 YU盾）", R.drawable.ic_feat_settings, new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, SecurityActivity.class)); }
         });
-        add(card, "关于 YUEL 2.4.0", R.drawable.ic_feat_settings, new View.OnClickListener() {
-            @Override public void onClick(View v) { toast("YUEL 2.4.0 · 双链路 / 透明图标 / 扫码与钱包系统"); }
+        add(card, "关于 YUEL 2.5.0", R.drawable.ic_feat_settings, new View.OnClickListener() {
+            @Override public void onClick(View v) { toast("YUEL 2.5.0 · 双链路 / 透明图标 / 扫码与钱包系统"); }
         });
         list.addView(card);
     }

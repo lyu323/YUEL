@@ -66,7 +66,9 @@ public final class UiKit {
     public static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(surface(), 14));
+        GradientDrawable d = round(surface(), 16);
+        d.setStroke(Math.max(1, dp(c, 1)), line());
+        l.setBackground(d);
         l.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.bottomMargin = dp(c, 10); l.setLayoutParams(p);
@@ -82,7 +84,7 @@ public final class UiKit {
     }
     public static TextView button(Context c, String s, int color) {
         TextView t = text(c, s, 14, 0xFFFFFFFF, true);
-        t.setBackground(round(color, 10));
+        t.setBackground(round(color, 14));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
         return t;

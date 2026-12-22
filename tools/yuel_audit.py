@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""YUEL 2.4.0 静态审计：真实全功能/相机扫码/双图标/裁剪图标/两核心系统/CI 契约。"""
+"""YUEL 2.5.0 静态审计：真实全功能/相机扫码/双图标/裁剪图标/两核心系统/CI 契约。"""
 import os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JAVA = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'com', 'yuel', 'app')
@@ -49,7 +49,7 @@ for f in ['build.gradle','settings.gradle','gradle.properties','README.md','LICE
 chk('仓库名 YUEL', 'rootProject.name = "YUEL"' in rd('settings.gradle'))
 chk('应用名 YUEL', '<string name="app_name">YUEL</string>' in res('values/strings.xml'))
 chk('新包名避免签名冲突', "applicationId 'com.yuel.yuel'" in bg)
-chk('版本 2.4.0', "versionName '2.4.0'" in bg and 'versionCode 6' in bg)
+chk('版本 2.5.0', "versionName '2.5.0'" in bg and 'versionCode 7' in bg)
 chk('compileSdk 34', 'compileSdk 34' in bg)
 chk('Material / drawerlayout / zxing', 'material:1.11.0' in bg and 'drawerlayout:1.1.1' in bg and 'zxing:core:3.5.3' in bg)
 chk('无旧项目残留', 'yuegchat' not in bg.lower() and 'yuegchat' not in man.lower())
@@ -152,7 +152,7 @@ chk('CI 名称', 'name: build-yuel' in ci)
 chk('CI 编译', '$GRADLE assembleRelease' in ci)
 chk('CI 签名', 'signing/yuel.jks' in ci)
 chk('CI 审计', 'tools/yuel_audit.py' in ci)
-chk('CI 自查真实常量', 'YuelTransport/2.4.0' in ci and 'YUEL:ADD' in ci)
+chk('CI 自查真实常量', 'YuelTransport/2.5.0' in ci and 'YUEL:ADD' in ci)
 chk('CI 产物提交', 'YUEL.apk' in ci and '[skip ci]' in ci)
 
 # 9) 2.1.0 专项：签名修复 / 裁剪图标 / 相机扫码 / 全功能
@@ -189,7 +189,7 @@ chk('保留图五抽屉结构', all(x in ui['MainActivity'] for x in
 chk('消息长按收藏/转发', 'favoriteMessage' in ui['ChatActivity'] and 'forward(' in ui['ChatActivity'])
 chk('夜间与资料真实持久化', 'setSetting("night"' in ui['SettingsActivity']
     and 'updateProfile' in data['YuelRepo'])
-chk('CI 产物信息 2.4.0', 'YUEL 2.4.0 编译产物' in ci)
+chk('CI 产物信息 2.5.0', 'YUEL 2.5.0 编译产物' in ci)
 
 # 10) 2.2.0 专项：收消息/扫码/演示数据清理/图7图标/两系统完善
 chk('DB v4 与送达列', 'VER = 4' in data['YuelDb'] and 'delivered INTEGER DEFAULT 0' in data['YuelDb'])
@@ -228,7 +228,7 @@ chk('动态页接真实功能入口', 'fillFeatureGroup' in ui['MainActivity'] a
 chk('统一头像配色', 'FFEDF2FC' in res('drawable/bg_avatar_0.xml') and 'FFEDF2FC' in res('drawable/bg_avatar_5.xml'))
 chk('YU盾 报告覆盖链路', '局域网链路与扫码' in yus['YuShield'] and 'YuelTransport.get().status()' in yus['YuShield'])
 chk('通知权限', 'POST_NOTIFICATIONS' in man and 'POST_NOTIFICATIONS' in ui['MainActivity'])
-chk('CI 自查 2.4.0 常量', "'YuelTransport/2.4.0'" in ci)
+chk('CI 自查 2.5.0 常量', "'YuelTransport/2.5.0'" in ci)
 
 # 11) 2.3.0 专项：单向不可达/红标/图标去方块/四大系统/蓝牙/两系统加强
 chk('DB v4 与包存储/重试列', 'VER = 4' in data['YuelDb'] and 'packet TEXT' in data['YuelDb']
@@ -267,7 +267,7 @@ chk('链路诊断页', 'diagnostics' in ui['FeatureActivity'] and 'retryUndelive
 chk('YEC 三态与幂等自检', '防重放三态判定' in yec['Yec'] and '共享密钥重发幂等 KAT' in yec['Yec']
     and 'inspect(' in yec['YecReplayWindow'] and 'OPEN_DUP' in yec['YecCrypto'])
 chk('YU盾 报告覆盖蓝牙/钱包/扫码', '蓝牙 RFCOMM' in yus['YuShield'] and '钱包：本地账本' in yus['YuShield'])
-chk('安全页表数/版本同步', 'SQLite 11 表' in ui['SecurityActivity'] and 'YUEL 2.4.0' in ui['SecurityActivity'])
+chk('安全页表数/版本同步', 'SQLite 11 表' in ui['SecurityActivity'] and 'YUEL 2.5.0' in ui['SecurityActivity'])
 
 # 12) 2.4.0 专项：透明功能图标/导航换图/免流量删除/充值/设置精简/稳定性/聊天 UI/两系统
 def rgba(p):
@@ -316,7 +316,47 @@ chk('气泡圆角与送达标志位置', 'round(mine ? brand() : surface(), 16)'
     and '放在气泡与头像之间' in ui['UiKit'])
 chk('CI 自查护栏 V2 常量', "'yec-stability-v2/1.0.0'" in ci)
 
-print('== YUEL 2.4.0 静态审计 ==')
+# 13) 2.5.0 专项：扫码/钱包颜值 UI、全 UI 优化、两系统加强
+chk('扫码取景遮罩与扫描线', 'ScanOverlay' in ui['CameraScanActivity']
+    and 'Path.FillType.EVEN_ODD' in ui['CameraScanActivity']
+    and 'LinearGradient' in ui['CameraScanActivity'] and 'postInvalidateDelayed' in ui['CameraScanActivity'])
+chk('扫码四角标与成功转绿', 'drawLine(l + r, t' in ui['CameraScanActivity']
+    and 'success ? 0xFF07C160' in ui['CameraScanActivity'])
+chk('扫码卡片式顶栏与工具栏', 'pill(0x66101828' in ui['CameraScanActivity']
+    and 'pill(0xE616202E' in ui['CameraScanActivity'] and 'private LinearLayout action(' in ui['CameraScanActivity'])
+chk('扫码点按对焦', 'private void autoFocus()' in ui['CameraScanActivity']
+    and 'camera.autoFocus(' in ui['CameraScanActivity'])
+chk('扫码震动反馈', 'HapticFeedbackConstants' in ui['CameraScanActivity']
+    and 'performHapticFeedback(' in ui['CameraScanActivity'])
+chk('闪光灯状态变色', 'torch ? 0xFFFFB020' in ui['CameraScanActivity'])
+chk('扫码新增手动输入/我的二维码入口', 'private void manual()' in ui['CameraScanActivity']
+    and 'getBooleanExtra("manual"' in ui['ScanActivity'] and 'new Intent(CameraScanActivity.this, QrActivity.class)' in ui['CameraScanActivity'])
+chk('钱包渐变余额卡', 'GradientDrawable.Orientation.TL_BR' in ui['WalletActivity']
+    and '可用余额（本地账本）' in ui['WalletActivity'] and 'ic_feat_wallet' in ui['WalletActivity'])
+chk('钱包三列统计与圆形操作', 'private TextView statItem(' in ui['WalletActivity']
+    and 'private LinearLayout circleAction(' in ui['WalletActivity'] and 'statTop' in ui['WalletActivity'])
+chk('钱包圆角输入卡', 'private LinearLayout inputRow()' in ui['WalletActivity']
+    and 'private EditText field(' in ui['WalletActivity'] and '¥' in ui['WalletActivity'])
+chk('钱包流水筛选', 'int filter = 0' in ui['WalletActivity'] and 'String[] names = {"全部", "收入", "支出", "充值"}' in ui['WalletActivity'])
+chk('钱包复制账单新功能', 'private void copyBill()' in ui['WalletActivity'] and 'ClipboardManager' in ui['WalletActivity']
+    and 'YUEL 本地账本（不涉真实资金）' in ui['WalletActivity'])
+chk('钱包流水彩色行与正负色', 'top ? 0xFF9B6BFF : GREEN' in ui['WalletActivity']
+    and 'String.format(Locale.CHINA, "%.2f", w.amount)' in ui['WalletActivity'])
+chk('UI 渲染兜底 guardUi 接入', 'YecStabilityGuard.guardUi' in ui['WalletActivity']
+    and 'YecStabilityGuard.guardUi' in ui['CameraScanActivity'])
+chk('护栏 V2 增强 UI 安全执行', 'public static void guardUi(' in yec['YecStabilityGuard']
+    and 'uiFallback()' in yec['YecStabilityGuard'] and 'UI 安全执行' in yec['YecStabilityGuard'])
+chk('YEC 自检覆盖 UI 契约', 'UI 安全执行契约' in yec['Yec'])
+chk('YU盾 报告覆盖 2.5.0 UI', '2.5.0 扫码取景遮罩' in yus['YuShield']
+    and 'guardUi 已接入' in yus['YuShield'])
+chk('UiKit 全局圆角与卡片描边', 'round(surface(), 16)' in ui['UiKit'] and 'd.setStroke' in ui['UiKit']
+    and 'round(color, 14)' in ui['UiKit'])
+chk('新增矢量图标', all(os.path.exists(os.path.join(RES,'drawable',n+'.xml'))
+    for n in ['ic_torch','ic_qrcode','ic_keyboard','ic_copy']))
+chk('版本全链路 2.5.0', "versionName '2.5.0'" in bg and 'YuelTransport/2.5.0' in net['YuelTransport']
+    and 'YUEL 2.5.0' in ui['SecurityActivity'] and 'YUEL 2.5.0 编译产物' in ci)
+
+print('== YUEL 2.5.0 静态审计 ==')
 print('检查 %d 项 · 失败 %d' % (ok_n, len(fail)))
 if fail:
     for x in fail: print('  ✘', x)
