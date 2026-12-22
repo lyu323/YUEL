@@ -103,11 +103,7 @@ public final class YuelCall {
     private volatile long mediaTcpOk = 0, mediaTcpFail = 0, lastDeliveredSeq = -1;
     private final Object tcpLock = new Object();
     private final java.util.Set<Long> frameSeen = java.util.Collections.synchronizedSet(
-            new java.util.LinkedHashSet<Long>() {
-                @Override protected boolean removeEldestEntry(java.util.Map.Entry<Long, Boolean> e) {
-                    return size() > 256;
-                }
-            });
+            new java.util.LinkedHashSet<Long>());
     private AudioRecord recorder; private AudioTrack track;
     private android.hardware.Camera camera;
     private HandlerThread camThread; private Handler camHandler;
@@ -444,6 +440,11 @@ public final class YuelCall {
     /** 3.9.0 UDP 与 TCP 媒体帧共用入口：按 YEC 帧序号去重，避免双通道同时到达造成音频重叠/杂音 */
     private void deliverFrame(byte tag, long seq, byte[] payload) {
         if (seq >= 0 && !frameSeen.add(seq)) return;
+        // 有界去重窗口：超过 256 个序号淘汰最早的一批，避免长通话内存无上限增长
+        if (frameSeen.size() > 256) synchronized (frameSeen) {
+            java.util.Iterator<Long> it = frameSeen.iterator();
+            for (int i = 0; i < 64 && it.hasNext(); i++) { it.next(); it.remove(); }
+        }
         YecCrypto.frameOpened(); framesIn++;
         if (tag == 0) {
             if (track != null) track.write(payload, 0, payload.length);
