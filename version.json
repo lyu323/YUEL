@@ -1,7 +1,7 @@
 {
-  "versionCode": 24,
-  "versionName": "3.11.0",
+  "versionCode": 25,
+  "versionName": "3.12.0",
   "apk": "https://raw.githubusercontent.com/lyu323/YUEL/main/YUEL.apk",
   "time": "2026-12-22",
-  "changelog": "3.11.0 修复更新后身份漂移（每次升级冒出新账号）与好友消息串进「收付款记录」：统一安装级唯一身份源，DB v13 归一身份并清理串台脏数据；本机账本会话彻底隔离网络收发，收包按对端 id 重建真实会话。"
+  "changelog": "3.12.0 修复共享屏幕已授权仍无画面（采集诊断+4秒看门狗重建+接听后自动恢复）与视频通话单向无画面（摄像头就绪守护+无 EGL 兜底）；按图4/图5 重做语音/视频通话 UI，点击小窗交换主/小画面。"
 }

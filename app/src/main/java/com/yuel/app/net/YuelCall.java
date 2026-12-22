@@ -102,6 +102,12 @@ public final class YuelCall {
     private java.io.DataOutputStream mediaTcpOut;
     private volatile long mediaTcpOk = 0, mediaTcpFail = 0, lastDeliveredSeq = -1;
     private volatile long framesVideoIn = 0, framesAudioIn = 0, decodeFail = 0, frameDrop = 0;
+    /** 3.12.0 采集侧真实诊断：摄像头是否真的在出帧、屏幕采集是否真的产帧 */
+    private volatile long cameraStarts = 0, cameraErrors = 0, lastCameraRetry = 0;
+    private volatile String cameraDiag = "未启动";
+    private volatile long screenFrames = 0, screenErrors = 0, screenRebuilds = 0, lastScreenFrame = 0;
+    private volatile long lastScreenGuard = 0;
+    private volatile String screenDiag = "未启动";
     /** 画面帧魔数：不再只靠 1 字节 tag 区分音频/画面，避免双通道并发错分 */
     private static final byte[] IMG_MAGIC = {'Y', 'V', 'I', 'M'};
     private final Object tcpLock = new Object();
@@ -281,8 +287,13 @@ public final class YuelCall {
             android.hardware.Camera.Parameters pm = camera.getParameters();
             pm.setPreviewSize(320, 240); pm.setPreviewFormat(android.graphics.ImageFormat.NV21);
             camera.setParameters(pm);
-            camera.setPreviewTexture(st != null ? st
-                    : (localTexture != null ? localTexture : new SurfaceTexture(11)));
+            // 3.12.0：new SurfaceTexture(11) 在无 EGL 上下文的相机线程上构造会抛异常，
+            // 被外层 catch 吞掉后 camera=null，而 TextureView 的 surface 回调是一次性的，
+            // 于是接听方摄像头永远起不来（framesOut=0，对端只能看到黑屏）。
+            // 没有真实预览纹理时改用 setPreviewDisplay(null) 的纯回调采集，合法且不需要 GL。
+            if (st != null || localTexture != null)
+                camera.setPreviewTexture(st != null ? st : localTexture);
+            else try { camera.setPreviewDisplay(null); } catch (Throwable ignored) {}
             final byte[] buf = new byte[320 * 240 * 3 / 2];
             camera.setPreviewCallbackWithBuffer(new android.hardware.Camera.PreviewCallback() {
                 @Override public void onPreviewFrame(byte[] data, android.hardware.Camera cam) {
@@ -298,7 +309,25 @@ public final class YuelCall {
                 }
             });
             camera.addCallbackBuffer(buf); camera.startPreview();
-        } catch (Throwable ignored) { try { camera.release(); } catch (Throwable e) {} camera = null; }
+            cameraStarts++; cameraDiag = "就绪 · 预览 " + (st != null ? "本机小窗" : "纯回调采集");
+        } catch (Throwable e) {
+            cameraErrors++; cameraDiag = "启动失败 · " + shortErr(e);
+            try { camera.release(); } catch (Throwable ignored2) {}
+            camera = null;
+        }
+    }
+    private static String shortErr(Throwable t) {
+        String m = t == null ? "" : (t.getClass().getSimpleName() + ": " + t.getMessage());
+        return m.length() > 70 ? m.substring(0, 70) : m;
+    }
+    public boolean cameraAlive() { return camera != null; }
+    /** 3.12.0 摄像头就绪守护：接听/授权/切回视频后若采集没起来，用已有预览纹理限频重试 */
+    public synchronized void guardCamera() {
+        if (!active || !mediaRunning || !K_VIDEO.equals(kind) || camera != null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastCameraRetry < 2000L) return;
+        lastCameraRetry = now;
+        startCamera(localTexture);
     }
 
     /** 网络收包统一入口：invite / accept / reject / end / switch */
@@ -411,6 +440,7 @@ public final class YuelCall {
                 }
             });
         } else if (K_VIDEO.equals(k) && active && camera == null) {
+            stopScreen();
             startCamera(localTexture);
         }
         signal("switch");
@@ -449,7 +479,14 @@ public final class YuelCall {
         } catch (Throwable ignored) { mediaRunning = false; return; }
         frameSeen.clear();
         startAudio();
-        if (K_VIDEO.equals(kind)) startCamera(null);
+        if (K_VIDEO.equals(kind)) startCamera(localTexture);
+        else if (K_SCREEN.equals(kind)) {
+            // 3.12.0 共享方常在对方接听前就完成系统授权，那时 mediaRunning=false，
+            // startScreen 已装配但帧全被 sendDatagram 丢弃；接通后必须显式恢复/重装配采集。
+            lastScreenFrame = System.currentTimeMillis();
+            if (!screenOn && projection != null && screenWidth > 0)
+                attachScreen(screenWidth, screenHeight, screenDpi);
+        }
     }
     /** 3.8.0 权限在通话页动态授予后重启媒体通道：此前 startMedia 已失败会永久无声无画 */
     public synchronized void restartMedia() {
@@ -672,18 +709,28 @@ public final class YuelCall {
     }
     /** 屏幕共享：MediaProjection 用户授权后由 VirtualDisplay + ImageReader 逐帧采集 */
     public void startScreen(MediaProjection mp, int width, int height, int dpi) {
-        if (mp == null || c == null) return;
+        if (mp == null || c == null) { screenDiag = "授权为空"; return; }
         stopScreen();
         projection = mp;
+        screenWidth = width; screenHeight = height; screenDpi = dpi;
+        attachScreen(width, height, dpi);
+    }
+    private int screenWidth = 0, screenHeight = 0, screenDpi = 0;
+    /** 3.12.0 采集链路独立装配：setup 失败不再静默吞，回调异常也计数并回写真实原因 */
+    private void attachScreen(int width, int height, int dpi) {
         try {
             imageReader = ImageReader.newInstance(width, height,
                     android.graphics.PixelFormat.RGBA_8888, 2);
-            vd = mp.createVirtualDisplay("yuel-share", width, height, dpi,
+            vd = projection.createVirtualDisplay("yuel-share", width, height, dpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     imageReader.getSurface(), null, null);
-            screenThread = new HandlerThread("yuel-screen"); screenThread.start();
-            screenHandler = new Handler(screenThread.getLooper());
-            screenOn = true;
+            if (vd == null) throw new IllegalStateException("VirtualDisplay 创建返回空");
+            if (screenThread == null) {
+                screenThread = new HandlerThread("yuel-screen"); screenThread.start();
+                screenHandler = new Handler(screenThread.getLooper());
+            }
+            screenOn = true; lastScreenFrame = System.currentTimeMillis();
+            screenDiag = "采集中 · " + width + "×" + height;
             imageReader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override public void onImageAvailable(ImageReader reader) {
                     Image img = null;
@@ -706,14 +753,47 @@ public final class YuelCall {
                         if (small != bmp) small.recycle();
                         bmp.recycle();
                         sendFrame(o.toByteArray());
-                    } catch (Throwable ignored) {
+                        screenFrames++; lastScreenFrame = System.currentTimeMillis();
+                    } catch (Throwable t) {
+                        screenErrors++; screenDiag = "帧处理异常 · " + shortErr(t);
                     } finally { if (img != null) try { img.close(); } catch (Throwable ignored) {} }
                 }
             }, screenHandler);
-        } catch (Throwable ignored) { stopScreen(); }
+        } catch (Throwable t) {
+            screenDiag = "启动失败 · " + shortErr(t);
+            try { if (vd != null) vd.release(); } catch (Throwable ignored) {}
+            try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
+            vd = null; imageReader = null; screenOn = false;
+        }
+    }
+    /** 3.12.0 屏幕采集看门狗：VirtualDisplay 在部分 ROM 上会停在授权时刻不投帧，
+     *  4 秒无帧即重建采集链路（复用已授权的 MediaProjection），不再让用户对着黑框猜。 */
+    public synchronized void guardScreen() {
+        if (!K_SCREEN.equals(kind) || !screenOn) return;
+        long now = System.currentTimeMillis();
+        if (!active || !mediaRunning) {
+            screenDiag = "采集就绪 · 等待通话接通";
+            lastScreenFrame = now;
+            return;
+        }
+        if (now - lastScreenFrame < 4000L || now - lastScreenGuard < 2500L) return;
+        lastScreenGuard = now;
+        if (projection == null) { screenDiag = "授权已失效，请重新允许屏幕采集"; return; }
+        screenRebuilds++;
+        lastScreenFrame = now;
+        try { if (vd != null) vd.release(); } catch (Throwable ignored) {}
+        try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
+        vd = null; imageReader = null; screenOn = false;
+        attachScreen(screenWidth, screenHeight, screenDpi);
+        screenDiag = (screenOn ? "已重建 #" + screenRebuilds + " · " : "重建失败 · ") + screenDiag;
+    }
+    public String screenStatus() {
+        return "屏幕采集 帧" + screenFrames + "/错" + screenErrors + "/重建" + screenRebuilds
+                + " · " + screenDiag;
     }
     private void stopScreen() {
         screenOn = false;
+        screenDiag = "已停止";
         try { if (vd != null) vd.release(); } catch (Throwable ignored) {}
         try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
         try { if (projection != null) projection.stop(); } catch (Throwable ignored) {}
@@ -755,7 +835,9 @@ public final class YuelCall {
                 + " · YEC 帧加密 " + YecCrypto.framesSealed() + "/" + YecCrypto.framesOpened()
                 + " · TCP媒体 " + mediaTcpOk + "/" + mediaTcpFail
                 + " · 画面帧 " + framesVideoIn + "/音频帧 " + framesAudioIn
-                + " · 解码失败 " + decodeFail + " · 超限丢弃 " + frameDrop;
+                + " · 解码失败 " + decodeFail + " · 超限丢弃 " + frameDrop
+                + " · 摄像头 " + cameraDiag + "(" + cameraStarts + "/" + cameraErrors + ")"
+                + (K_SCREEN.equals(kind) ? " · " + screenStatus() : "");
     }
     public static String stateLabel(String st) {
         if ("inviting".equals(st)) return "正在呼叫";

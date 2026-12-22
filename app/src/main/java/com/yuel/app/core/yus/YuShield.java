@@ -151,6 +151,13 @@ public final class YuShield {
                 + "u_ 前缀本机账本会话彻底隔离：sendEx/sendMedia/transfer 拒发网络包，\n"
                 + "收包 conv 为 u_ 或空时按 from 重建真实聊天会话，收款回执不回退 u_wallet\n"
                 + "v13 清理已被串台污染的网络消息；聊天页账本会话只读并给出明确提示", safe);
+        r.add("双向画面与通话设计守护", "3.12.0 采集侧真实诊断：cameraDiag / screenDiag 回写启动失败与帧异常原因，\n"
+                + "status 暴露 摄像头 就绪/未起 与 屏幕采集 帧/错/重建，不再静默吞异常\n"
+                + "guardCamera 限频重试、ensureLocalCamera 主动把 TextureView 纹理交给引擎，\n"
+                + "修复接听方 surface 一次性回调已过 + new SurfaceTexture(11) 无 EGL 失败导致的永久无画面\n"
+                + "guardScreen 4 秒无帧自动重建 VirtualDisplay/ImageReader，接听后自动恢复共享采集\n"
+                + "图4 语音浅色设计 / 图5 视频深色全屏 + 白色圆角控制板；\n"
+                + "大框默认对端画面、小窗本机画面，点小窗即互换且不销毁 TextureView", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -158,7 +165,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 27
+        return SIGNATURE.contains("1.0.0") && r.size() >= 28
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

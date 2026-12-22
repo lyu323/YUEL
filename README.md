@@ -1,9 +1,35 @@
-# YUEL · 3.11.0
+# YUEL · 3.12.0
 
 全新制作的轻量 IM App，仓库与 App 同名 **YUEL**。
-3.11.0 主线：终结「一更新就冒出新账号」与「好友消息串进收付款记录」。
+3.12.0 主线：共享屏幕/视频通话**双向都能看到画面**，并按图4/图5 重做语音与视频通话 UI。
 
-## 3.11.0 关键变化（本次）
+## 3.12.0 关键变化（本次）
+- **共享端已允许、观看端还是黑屏**：`startScreen` 的 setup 与 `onImageAvailable`
+  两处异常都被 `catch(Throwable ignored)` 静默吞掉，UI 却照样写「正在共享本机屏幕」；
+  部分 ROM 的 VirtualDisplay 还会停在授权时刻不投帧。现在采集侧有真实诊断
+  (`cameraDiag` / `screenDiag`)、帧/错误/重建计数，`status()` 与屏幕共享提示直接显示原因；
+  **4 秒无帧看门狗自动重建** VirtualDisplay + ImageReader（复用已授权 MediaProjection，最多持续自愈）；
+  共享方常在对方接听前就完成授权，那时 `mediaRunning=false` 帧全被 `sendDatagram` 丢弃，
+  现在接通后 `startMedia()` 自动重装配采集。
+- **视频通话单向无画面（我能看见对方、对方看不见我）**：诊断 `帧 0/4084` 说明本机
+  `framesOut=0`，音频照发、摄像头从未出帧。根因是 `openCameraById` 在没有真实
+  SurfaceTexture 时用 `new SurfaceTexture(11)` 兜底，而相机线程无 EGL 上下文 → 构造抛异常
+  被吞 → `camera=null`；TextureView 的 `onSurfaceTextureAvailable` 是**一次性回调**，
+  接听时它早已触发过（`active` 当时为 false 被跳过），于是永远不再重试。
+  现在无纹理时改用 `setPreviewDisplay(null)` 的纯回调采集（合法、不需要 GL），
+  并加 `ensureLocalCamera()/guardCamera()` 守护：页面回前台、状态变化、每秒 tick、
+  动态授权后都主动把 TextureView 纹理交给引擎并限频重试；`cameraAlive()` 可在诊断里核对。
+- **图4 语音通话 UI**：浅色米白、蓝色大圆头像 + 波纹、姓名 32sp、「正在通话 00:00」、
+  绿色「通话质量良好」胶囊、灰圆四键（静麦机 / 免提 / 转视频 / 挂断）、底部「添加通话」。
+- **图5 视频通话 UI**：深色全屏画面、顶部姓名与通话中、右上圆角小窗、
+  底部**白色圆角控制板**（白圆蓝图标 + 红色挂断），含静音频/切镜头/免提/转语通话/共享屏幕。
+- **点小窗互换主/小画面**：大框默认对端画面、小窗本机画面，点小窗后大框变本机、
+  小窗变对端，再点换回。只交换 LayoutParams 与 Z 序，**不销毁 TextureView**，摄像头不中断。
+- **标题与引擎 kind 同步**：不再出现「语音通话」标题配「等待对方共享屏幕」的串台。
+- **守护**：YEC 新增「双向采集就绪守护契约」「通话主小画面交换契约」，
+  YU盾 报告 28 项含「双向画面与通话设计守护」；版本 3.12.0 / versionCode 25。
+
+## 3.11.0 关键变化
 - **身份漂移根因：两套身份源**。
   `selfId()` 取的是 `accounts` 表的 active 行 id，而该 id 在 `YuelDb.seed()` 里由
   **随机 UUID**（`yuel_salt`，存 SQLite）派生；`YecKeyVault` 另有一套 SharedPreferences

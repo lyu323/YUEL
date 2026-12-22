@@ -32,13 +32,18 @@ import com.yuel.app.net.YuelNotify;
 /** YUEL 3.0.0 通话页：语音 / 视频 / 共享屏幕，真实 UDP 媒体帧与系统采集权限。 */
 public final class CallActivity extends AppCompatActivity implements YuelCall.Listener {
     private static final int REQ_PERM = 91, REQ_SCREEN = 96;
-    private TextView title, status, timer, muteBtn, speakerBtn, cameraBtn, shareBtn, detail;
+    private TextView title, status, timer, muteBtn, speakerBtn, cameraBtn, shareBtn, detail, peerLabel;
     private ImageView remote;
     private TextView avatarText, waiting;
     private TextureView local;
-    private LinearLayout controls;
+    private LinearLayout controls, voicePanel, root;
+    private FrameLayout host;
+    private TextView qualityPill, addCallBtn, permLabel, voiceName, voiceTimer, voiceAvatar;
     private final Handler h = new Handler(Looper.getMainLooper());
     private boolean speaker = false, outgoing = false, detailOpen = false;
+    /** 3.12.0 图5 微信式：大框默认对面画面，点小窗后大小画面互换 */
+    private boolean swapped = false;
+    private String designMode = "video";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -49,7 +54,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         String kind = getIntent().getStringExtra("kind");
         if (kind == null) kind = YuelCall.K_VOICE;
 
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF142238, 0xFF1C3358, 0xFF0E1728});
@@ -58,16 +63,58 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
 
         title = UiKit.text(this, kindLabel(kind), 22, 0xFFFFFFFF, true);
         title.setGravity(Gravity.CENTER); root.addView(title);
-        TextView peer = UiKit.text(this, outgoing ? "正在呼叫 " + YuelCall.get().peerNameSafe()
+        peerLabel = UiKit.text(this, outgoing ? "正在呼叫 " + YuelCall.get().peerNameSafe()
                 : YuelCall.get().peerName() + " 邀请你" + kindLabel(kind), 14, 0xFFB9C9E8, false);
-        peer.setGravity(Gravity.CENTER); root.addView(peer);
+        peerLabel.setGravity(Gravity.CENTER); root.addView(peerLabel);
         timer = UiKit.text(this, "", 13, 0xFF9FB4D8, false);
         timer.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
         tp.topMargin = UiKit.dp(this, 6); timer.setLayoutParams(tp); root.addView(timer);
 
+        // 3.12.0 图4 语音通话设计：浅色底 + 大蓝圆头像与波纹 + 姓名 + 正在通话 + 通话质量胶囊
+        voicePanel = new LinearLayout(this);
+        voicePanel.setOrientation(LinearLayout.VERTICAL);
+        voicePanel.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        vp.topMargin = UiKit.dp(this, 26); voicePanel.setLayoutParams(vp);
+        LinearLayout avRow = new LinearLayout(this);
+        avRow.setOrientation(LinearLayout.HORIZONTAL); avRow.setGravity(Gravity.CENTER);
+        TextView waveL = UiKit.text(this, "(((", 30, 0xFF2D7DFF, true);
+        waveL.setPadding(UiKit.dp(this, 8), 0, UiKit.dp(this, 8), 0); avRow.addView(waveL);
+        voiceAvatar = UiKit.text(this, "", 44, 0xFFFFFFFF, true);
+        voiceAvatar.setGravity(Gravity.CENTER);
+        GradientDrawable vab = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF4C93FF, 0xFF2D6BE0});
+        vab.setShape(GradientDrawable.OVAL); voiceAvatar.setBackground(vab);
+        voiceAvatar.setLayoutParams(new LinearLayout.LayoutParams(UiKit.dp(this, 132), UiKit.dp(this, 132)));
+        String pn = YuelCall.get().incoming() ? YuelCall.get().peerName() : YuelCall.get().peerNameSafe();
+        voiceAvatar.setText(pn.isEmpty() ? "Y" : pn.substring(0, 1));
+        avRow.addView(voiceAvatar);
+        TextView waveR = UiKit.text(this, ")))", 30, 0xFF2D7DFF, true);
+        waveR.setPadding(UiKit.dp(this, 8), 0, UiKit.dp(this, 8), 0); avRow.addView(waveR);
+        voicePanel.addView(avRow);
+        voiceName = UiKit.text(this, pn.isEmpty() ? "YUEL 用户" : pn, 32, 0xFF1A1A1A, true);
+        voiceName.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams vnp = new LinearLayout.LayoutParams(-1, -2);
+        vnp.topMargin = UiKit.dp(this, 26); voiceName.setLayoutParams(vnp);
+        voicePanel.addView(voiceName);
+        voiceTimer = UiKit.text(this, "正在通话 00:00", 18, 0xFF2D7DFF, true);
+        voiceTimer.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams vtp = new LinearLayout.LayoutParams(-1, -2);
+        vtp.topMargin = UiKit.dp(this, 8); voiceTimer.setLayoutParams(vtp);
+        voicePanel.addView(voiceTimer);
+        qualityPill = UiKit.text(this, "●  通话质量良好", 13, 0xFF4A4A4A, false);
+        qualityPill.setGravity(Gravity.CENTER);
+        GradientDrawable qb = new GradientDrawable(); qb.setColor(0xFFEAEAEA);
+        qb.setCornerRadius(UiKit.dp(this, 20)); qualityPill.setBackground(qb);
+        qualityPill.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 8), UiKit.dp(this, 16), UiKit.dp(this, 8));
+        LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(-2, -2);
+        qp.topMargin = UiKit.dp(this, 18); qualityPill.setLayoutParams(qp);
+        voicePanel.addView(qualityPill);
+        root.addView(voicePanel);
+
         // 3.3.0 媒体区：语音通话显示姓名圆头像（不再是一整块黑屏），视频/共享屏幕显示远端画面
-        FrameLayout host = new FrameLayout(this);
+        host = new FrameLayout(this);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, 0, 1f);
         hp.topMargin = UiKit.dp(this, 20); hp.bottomMargin = UiKit.dp(this, 14); host.setLayoutParams(hp);
         avatarText = UiKit.text(this, "", 34, 0xFFFFFFFF, true);
@@ -130,7 +177,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         });
         root.addView(detail);
         // 3.8.0 来电权限自检：把 Android 13/14 的通知与全屏来电限制显式呈现并可直达系统设置
-        TextView perm = UiKit.text(this, "来电权限自检 ›", 11, 0xFF7F96BE, false);
+        permLabel = UiKit.text(this, "来电权限自检 ›", 11, 0xFF7F96BE, false);
+        TextView perm = permLabel;
         perm.setGravity(Gravity.CENTER);
         perm.setPadding(0, UiKit.dp(this, 4), 0, 0);
         perm.setOnClickListener(new View.OnClickListener() {
@@ -155,8 +203,20 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
         cp.topMargin = UiKit.dp(this, 18); controls.setLayoutParams(cp);
         root.addView(controls);
+        addCallBtn = UiKit.text(this, "添加通话", 16, 0xFF1A1A1A, true);
+        addCallBtn.setGravity(Gravity.CENTER);
+        GradientDrawable ab = new GradientDrawable(); ab.setColor(0xFFFFFFFF);
+        ab.setCornerRadius(UiKit.dp(this, 30)); addCallBtn.setBackground(ab);
+        LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(-1, UiKit.dp(this, 54));
+        abp.topMargin = UiKit.dp(this, 20); addCallBtn.setLayoutParams(abp);
+        addCallBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toast("当前为双人直连通话，添加通话需多方通话能力");
+            }
+        });
+        root.addView(addCallBtn);
         setContentView(root);
-        buildControls();
+        applyDesign(kind);
         requestPerms();
         h.post(tick);
         if (outgoing && YuelCall.K_SCREEN.equals(kind))
@@ -164,6 +224,74 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
                 @Override public void run() { requestScreen(); }
             }, 700);
     }
+    /** 3.12.0 图4/图5 两套设计：语音浅色卡片、视频深色全屏画面 + 白色圆角控制板 */
+    private void applyDesign(String k) {
+        boolean voice = YuelCall.K_VOICE.equals(k);
+        designMode = voice ? "voice" : "video";
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                voice ? new int[]{0xFFF8F8F6, 0xFFF1F1EE, 0xFFFAFAF8}
+                      : new int[]{0xFF142238, 0xFF1C3358, 0xFF0E1728});
+        root.setBackground(bg);
+        if (title != null) title.setTextColor(voice ? 0xFF1A1A1A : 0xFFFFFFFF);
+        if (peerLabel != null) peerLabel.setTextColor(voice ? 0xFF8A8A8A : 0xFFB9C9E8);
+        if (timer != null) timer.setTextColor(voice ? 0xFF9A9A9A : 0xFF9FB4D8);
+        if (status != null) status.setTextColor(voice ? 0xFF9A9A9A : 0xFF9FB4D8);
+        if (detail != null) detail.setTextColor(voice ? 0xFF9A9A9A : 0xFF7F96BE);
+        if (permLabel != null) permLabel.setTextColor(voice ? 0xFF9A9A9A : 0xFF7F96BE);
+        if (voicePanel != null) voicePanel.setVisibility(voice ? View.VISIBLE : View.GONE);
+        if (host != null) host.setVisibility(voice ? View.GONE : View.VISIBLE);
+        if (addCallBtn != null) addCallBtn.setVisibility(voice ? View.VISIBLE : View.GONE);
+        GradientDrawable cb = new GradientDrawable();
+        cb.setColor(voice ? 0x00000000 : 0xFFFFFFFF);
+        cb.setCornerRadius(UiKit.dp(this, 28));
+        controls.setBackground(cb);
+        controls.setPadding(voice ? 0 : UiKit.dp(this, 12), UiKit.dp(this, 12),
+                voice ? 0 : UiKit.dp(this, 12), UiKit.dp(this, 14));
+        buildControls();
+        applyMediaMode(k);
+        applyVideoLayout();
+    }
+    /** 大框默认对端画面、小窗本机画面；点击小窗即互换（不销毁 TextureView，避免摄像头重建） */
+    private void applyVideoLayout() {
+        if (host == null || remote == null || local == null) return;
+        View big = swapped ? local : remote;
+        View small = swapped ? remote : local;
+        big.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(
+                UiKit.dp(this, 96), UiKit.dp(this, 128), Gravity.END | Gravity.TOP);
+        sp.rightMargin = UiKit.dp(this, 12); sp.topMargin = UiKit.dp(this, 12);
+        small.setLayoutParams(sp);
+        small.bringToFront();
+        // 小窗白描边 + 圆角裁剪，大框不裁剪
+        GradientDrawable outline = new GradientDrawable();
+        outline.setColor(0x00000000); outline.setCornerRadius(UiKit.dp(this, 10));
+        outline.setStroke(UiKit.dp(this, 2), 0xFFFFFFFF);
+        small.setBackground(outline);
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            small.setClipToOutline(true); big.setClipToOutline(false);
+        }
+        small.setTag("small"); big.setTag("big");
+    }
+    private final View.OnClickListener swapViews = new View.OnClickListener() {
+        @Override public void onClick(View v) {
+            if (!"small".equals(v.getTag())) return; // 只有点小窗才切换主/小画面
+            swapped = !swapped;
+            applyVideoLayout();
+            toast(swapped ? "已切换：大框为本机画面" : "已切换：大框为对方画面");
+        }
+    };
+    /** 3.12.0 采集就绪守护：接听后/动态授权后 TextureView 的 surface 可能早已 available，
+     *  一次性回调不会再触发；这里主动把预览纹理交给引擎并触发限频重试。 */
+    private void ensureLocalCamera() {
+        YuelCall call = YuelCall.get();
+        call.guardScreen();
+        if (!"video".equals(designMode) || !call.active()) return;
+        if (!YuelCall.K_VIDEO.equals(call.kind())) return;
+        if (local != null && local.isAvailable() && !call.cameraAlive())
+            call.bindLocalPreview(local.getSurfaceTexture());
+        call.guardCamera();
+    }
+
     /** 语音显示头像，视频/共享屏幕显示画面；收到首帧时自动切到画面 */
     private void applyMediaMode(String k) {
         boolean voice = YuelCall.K_VOICE.equals(k);
@@ -173,6 +301,9 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         if (local != null) local.setVisibility(voice || YuelCall.K_SCREEN.equals(k)
                 ? View.GONE : View.VISIBLE);
         refreshWaiting();
+        if (remote != null) remote.setOnClickListener(swapViews);
+        if (local != null) local.setOnClickListener(swapViews);
+        applyVideoLayout();
     }
     /** 3.10.0 未收到远端画面时给出真实原因，不再让用户对着黑框猜 */
     private void refreshWaiting() {
@@ -212,13 +343,30 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             }
             return;
         }
-        muteBtn = btn("静音", 0xFF3A4C6B, new View.OnClickListener() {
+        boolean voice = "voice".equals(designMode);
+        muteBtn = btn(voice ? "静麦机" : "静音频", 0xFF3A4C6B, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean m = !YuelCall.get().muted(); YuelCall.get().setMuted(m);
-                muteBtn.setText(m ? "取消静音" : "静音");
+                muteBtn.setText(m ? "取消静音" : ("voice".equals(designMode) ? "静麦机" : "静音频"));
             }
         });
         controls.addView(muteBtn);
+        // 3.12.0 图4 语音页：转视频；图5 视频页：切镜头（关闭/开启摄像头）
+        if (voice) {
+            cameraBtn = btn("转视频", 0xFF3A4C6B, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    YuelCall.get().switchKind(YuelCall.K_VIDEO);
+                    if (title != null) title.setText(kindLabel(YuelCall.K_VIDEO));
+                    applyDesign(YuelCall.K_VIDEO); ensureLocalCamera();
+                }
+            });
+            controls.addView(cameraBtn);
+        } else {
+            cameraBtn = btn("切镜头", 0xFF3A4C6B, new View.OnClickListener() {
+                @Override public void onClick(View v) { YuelCall.get().switchCamera(); }
+            });
+            controls.addView(cameraBtn);
+        }
         speakerBtn = btn("免提", 0xFF3A4C6B, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 speaker = !speaker;
@@ -228,10 +376,19 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             }
         });
         controls.addView(speakerBtn);
-        cameraBtn = btn("切镜头", 0xFF3A4C6B, new View.OnClickListener() {
-            @Override public void onClick(View v) { YuelCall.get().switchCamera(); }
-        });
-        controls.addView(cameraBtn);
+        if (voice) {
+            controls.addView(btn("挂断", 0xFFE4483C, new View.OnClickListener() {
+                @Override public void onClick(View v) { YuelCall.get().hangup(); finish(); }
+            }));
+            return;
+        }
+        controls.addView(btn("转语通话", 0xFF3A4C6B, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                YuelCall.get().switchKind(YuelCall.K_VOICE);
+                if (title != null) title.setText(kindLabel(YuelCall.K_VOICE));
+                applyDesign(YuelCall.K_VOICE);
+            }
+        }));
         shareBtn = btn("共享屏幕", 0xFF3A4C6B, new View.OnClickListener() {
             @Override public void onClick(View v) { requestScreen(); }
         });
@@ -240,13 +397,27 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             @Override public void onClick(View v) { YuelCall.get().hangup(); finish(); }
         }));
     }
+    /** 图4 灰圆深色字 / 图5 白圆蓝字 + 红色挂断 */
     private TextView btn(String label, int color, View.OnClickListener l) {
-        TextView t = UiKit.text(this, label, 12, 0xFFFFFFFF, true);
-        GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(color);
+        boolean voice = "voice".equals(designMode);
+        boolean hang = color == 0xFFE4483C;
+        int bg = hang ? 0xFFE4483C : (voice ? 0xFFECECEC : 0xFFFFFFFF);
+        int fg = hang ? 0xFFFFFFFF : (voice ? 0xFF333333 : 0xFF2D7DFF);
+        TextView t = UiKit.text(this, label, 11, fg, true);
+        GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(bg);
+        if (!hang && !voice) { d.setStroke(UiKit.dp(this, 1), 0xFFE6ECF7); }
         t.setBackground(d); t.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(UiKit.dp(this, 58), UiKit.dp(this, 58));
+        int sz = UiKit.dp(this, voice ? 68 : 58);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(sz, sz);
         p.leftMargin = UiKit.dp(this, 5); p.rightMargin = UiKit.dp(this, 5); t.setLayoutParams(p);
         t.setOnClickListener(l); return t;
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        ensureLocalCamera();
+    }
+    private void toast(String s) {
+        android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show();
     }
     @Override public void onRequestPermissionsResult(int req, String[] ps, int[] gr) {
         super.onRequestPermissionsResult(req, ps, gr);
@@ -254,6 +425,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         if (req == REQ_PERM && gr != null && gr.length > 0
                 && gr[0] == PackageManager.PERMISSION_GRANTED)
             YuelCall.get().restartMedia();
+            ensureLocalCamera();
     }
     private void requestScreen() {
         try {
@@ -281,7 +453,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
                                 YuelCall.get().startScreen(m.getMediaProjection(RESULT_OK, granted),
                                         w, hh, dm.densityDpi);
                                 applyMediaMode(YuelCall.K_SCREEN);
-                                status.setText("正在共享本机屏幕");
+                                status.setText("屏幕共享 · " + YuelCall.get().screenStatus());
                             } catch (Throwable t) { status.setText("屏幕采集授权失败：" + t.getMessage()); }
                         } else h.postDelayed(this, 100L);
                     }
@@ -293,8 +465,12 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         @Override public void run() {
             YuelCall call = YuelCall.get();
             long s = call.elapsedMs() / 1000;
-            timer.setText(call.active() ? String.format(java.util.Locale.CHINA, "%02d:%02d", s / 60, s % 60) : "");
+            String clock = String.format(java.util.Locale.CHINA, "%02d:%02d", s / 60, s % 60);
+            timer.setText(call.active() ? clock : "");
+            if (voiceTimer != null) voiceTimer.setText("正在通话 " + clock);
             status.setText(call.status());
+            // 3.12.0 采集就绪守护：授权/接听/切模式后摄像头或屏幕采集若没起来，持续重试并显示真实原因
+            ensureLocalCamera();
             if (waiting != null && waiting.getVisibility() == View.VISIBLE) refreshWaiting();
             if (detailOpen) detail.setText(YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹");
             if ("noanswer".equals(call.state())) finish();
@@ -302,9 +478,14 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         }
     };
     @Override public void onCallState(String state, String info) {
-        // 3.10.0 对端中途切到共享屏幕/视频时，本端画面布局与小窗也要跟着变
-        applyMediaMode(YuelCall.get().kind());
-        buildControls();
+        // 3.10.0 对端中途切到共享屏幕/视频时，本端画面布局与小窗也要跟着变；
+        // 3.12.0 标题与主题同步刷新，不再出现「语音通话」标题配「等待对方共享屏幕」
+        String k = YuelCall.get().kind();
+        if (title != null) title.setText(kindLabel(k));
+        if (peerLabel != null) peerLabel.setText(outgoing ? "正在呼叫 " + YuelCall.get().peerNameSafe()
+                : YuelCall.get().peerName() + " 邀请你" + kindLabel(k));
+        applyDesign(k);
+        ensureLocalCamera();
         if (info != null && !info.isEmpty()) status.setText(info);
         if ("ended".equals(state) || "busy".equals(state) || "noanswer".equals(state)) finish();
     }

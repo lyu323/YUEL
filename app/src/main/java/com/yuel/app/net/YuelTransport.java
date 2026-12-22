@@ -364,7 +364,7 @@ public final class YuelTransport {
     public int mediaSent() { return mediaSent; }
 
     public String status() {
-        return "YuelTransport/3.11.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/3.12.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()
