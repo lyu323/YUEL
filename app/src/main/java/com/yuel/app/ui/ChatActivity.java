@@ -129,7 +129,13 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         tickHandler.removeCallbacks(tick);
         YuelRepo.setActiveConv(""); super.onPause();
     }
-    @Override protected void onDestroy() { YuelRepo.setActiveConv(""); YuelBus.get().unregister(this); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        stopVoice(false); UiKit.stopAudio();
+        try { if (locManager != null && locListener != null) locManager.removeUpdates(locListener); }
+        catch (Throwable ignored) {}
+        voiceHandler.removeCallbacksAndMessages(null);
+        YuelRepo.setActiveConv(""); YuelBus.get().unregister(this); super.onDestroy();
+    }
     @Override public void onDataChanged(String reason) { render(); }
 
     /** 顶部状态：按局域网对端/联系人在线状态真实显示 */
@@ -551,12 +557,24 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         if (r == 95) sendLocation();
         else if (r == 96) toggleVoice();
     }
-    @Override protected void onDestroy() {
-        stopVoice(false); UiKit.stopAudio();
-        try { if (locManager != null && locListener != null) locManager.removeUpdates(locListener); }
-        catch (Throwable ignored) {}
-        voiceHandler.removeCallbacksAndMessages(null);
-        super.onDestroy();
+    private java.io.File mediaDir() {
+        java.io.File dir = new java.io.File(getFilesDir(), "yuel_media");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+    private String displayName(Uri u, String fallback) {
+        try {
+            android.database.Cursor c = getContentResolver().query(u, null, null, null, null);
+            if (c != null) {
+                try {
+                    if (c.moveToFirst()) {
+                        int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (i >= 0) { String n = c.getString(i); if (n != null && !n.isEmpty()) return n; }
+                    }
+                } finally { c.close(); }
+            }
+        } catch (Throwable ignored) {}
+        return fallback;
     }
     /** Uri → App 私有 yuel_media 真实落盘 → TCP 字节流 + YEC 索引消息 */
     private void sendUri(Uri u, String prefix, String ext) {

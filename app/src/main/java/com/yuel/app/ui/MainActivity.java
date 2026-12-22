@@ -538,8 +538,6 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             case "搜索": FeatureActivity.open(this, "search"); break;
             case "表情": FeatureActivity.open(this, "emoji"); break;
             case "卡包": FeatureActivity.open(this, "cards"); break;
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                onFeatureEntry(n); break;
             default: FeatureActivity.open(this, "diagnostics"); break;
         }
     }
