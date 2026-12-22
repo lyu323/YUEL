@@ -29,6 +29,8 @@ public final class YuelUpdate {
     private static final String CHECK_MAIN =
             "https://raw.githubusercontent.com/lyu323/YUEL/main/version.json";
     private static final String CHECK_MIRROR =
+            "https://cdn.jsdelivr.net/gh/lyu323/YUEL@main/version.json";
+    private static final String CHECK_GITEE =
             "https://gitee.com/lyu23/yuegchat/raw/lyu/version.json";
     public static final String APK_URL =
             "https://raw.githubusercontent.com/lyu323/YUEL/main/YUEL.apk";
@@ -50,7 +52,7 @@ public final class YuelUpdate {
             @Override public void run() {
                 String err = null;
                 Info best = null;
-                String[] urls = {CHECK_MAIN, CHECK_MIRROR};
+                String[] urls = {CHECK_MAIN, CHECK_MIRROR, CHECK_GITEE};
                 for (int i = 0; i < urls.length; i++) {
                     try {
                         String text = get(urls[i]);
@@ -61,7 +63,7 @@ public final class YuelUpdate {
                         in.apk = j.optString("apk", APK_URL);
                         in.changelog = j.optString("changelog", "");
                         in.time = j.optString("time", "");
-                        in.source = i == 0 ? "GitHub 主源" : "Gitee 备源";
+                        in.source = i == 0 ? "GitHub 主源" : (i == 1 ? "jsDelivr 镜像" : "Gitee 备源");
                         if (in.code > 0 && (best == null || in.code > best.code)) best = in;
                     } catch (Throwable t) {
                         err = t.getClass().getSimpleName();
@@ -163,5 +165,5 @@ public final class YuelUpdate {
                     + " (" + c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode + ")";
         } catch (PackageManager.NameNotFoundException e) { return LOCAL_NAME + " (" + LOCAL_CODE + ")"; }
     }
-    public static String sources() { return CHECK_MAIN + "\n" + CHECK_MIRROR; }
+    public static String sources() { return CHECK_MAIN + "\n" + CHECK_MIRROR + "\n" + CHECK_GITEE; }
 }

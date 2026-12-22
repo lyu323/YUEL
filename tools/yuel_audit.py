@@ -685,6 +685,7 @@ chk('版本清单 version.json', _os.path.exists('version.json')
     and _json.load(open('version.json', encoding='utf-8'))['versionName'] == '3.2.0')
 chk('更新核心 YuelUpdate', all(k in update['YuelUpdate'] for k in
     ['LOCAL_CODE = 15','LOCAL_NAME = "3.2.0"','raw.githubusercontent.com/lyu323/YUEL/main/version.json',
+     'cdn.jsdelivr.net/gh/lyu323/YUEL@main/version.json',
      'gitee.com/lyu23/yuegchat/raw/lyu/version.json','public static void check(','public static long download(',
      'public static int progress(','public static boolean install(','public static BroadcastReceiver onComplete(',
      'DownloadManager','REQUEST_INSTALL_PACKAGES' if False else 'VISIBILITY_VISIBLE_NOTIFY_COMPLETED']))
