@@ -69,7 +69,7 @@ public final class SettingsActivity extends AppCompatActivity {
         mpp.leftMargin = dd(14); pm.setLayoutParams(mpp);
         pm.addView(UiKit.text(this, r.selfName(), 20, UiKit.text(), true));
         String net = YuelTransport.get().running()
-                ? "在线 - WiFi · " + r.db().peers().size() + " 台对端" : "离线 · 链路未启动";
+                ? "在线 - WiFi · " + r.activePeers().size() + " 台在线对端" : "离线 · 链路未启动";
         pm.addView(UiKit.text(this, net, 13, UiKit.sub(), false));
         prow.addView(pm);
         prow.addView(UiKit.text(this, "›", 22, UiKit.sub(), false));
@@ -233,7 +233,14 @@ public final class SettingsActivity extends AppCompatActivity {
                         if (w == 0) FeatureActivity.open(SettingsActivity.this, "diagnostics");
                         else if (w == 1) FeatureActivity.open(SettingsActivity.this, "search");
                         else if (w == 2) FeatureActivity.open(SettingsActivity.this, "scans");
-                        else toast(YuelTransport.get().status());
+                        else new androidx.appcompat.app.AlertDialog.Builder(SettingsActivity.this)
+                            .setTitle("局域网状态（真实链路）")
+                            .setMessage(YuelRepo.get(SettingsActivity.this).status())
+                            .setPositiveButton("链路诊断", new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int x) {
+                                    FeatureActivity.open(SettingsActivity.this, "diagnostics");
+                                }
+                            }).setNegativeButton("关闭", null).show();
                     }
                 }).setNegativeButton("取消", null).show();
     }

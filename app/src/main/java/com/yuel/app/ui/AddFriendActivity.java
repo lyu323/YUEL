@@ -233,12 +233,19 @@ public final class AddFriendActivity extends AppCompatActivity implements YuelBu
         final YuelRepo r = YuelRepo.get(this);
         List<String> names = new ArrayList<>();
         List<String> subs = new ArrayList<>();
+        final List<String> ids = new ArrayList<>();   // 与结果同序的真实 id
+        final List<YuelModels.Peer> peers = new ArrayList<>(); // 局域网项（可空占位）
         Cursor cu = r.db().raw("SELECT id,name FROM contacts WHERE name LIKE ? OR id LIKE ?",
                 new String[]{"%" + q + "%", "%" + q + "%"});
-        try { while (cu.moveToNext()) { names.add(cu.getString(1)); subs.add("本机联系人 · " + cu.getString(0)); } }
+        try { while (cu.moveToNext()) {
+            ids.add(cu.getString(0)); peers.add(null);
+            names.add(cu.getString(1)); subs.add("本机联系人 · " + cu.getString(0)); } }
         finally { cu.close(); }
         for (YuelModels.Peer p : r.activePeers())
-            if (p.name != null && p.name.contains(q)) { names.add(p.name); subs.add("局域网发现 · " + p.ip); }
+            if (p.name != null && p.name.contains(q)) {
+                ids.add(p.id); peers.add(p);
+                names.add(p.name); subs.add("局域网在线 · " + p.ip);
+            }
         if (names.isEmpty()) {
             new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("未找到匹配")
                 .setMessage("没有匹配的联系人，可按输入的 YUEL 号直接添加并创建会话")
@@ -255,10 +262,16 @@ public final class AddFriendActivity extends AppCompatActivity implements YuelBu
         final String[] arr = names.toArray(new String[0]);
         final String[] sub = subs.toArray(new String[0]);
         new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("搜索结果（真实联系人）")
-            .setItems(arr, new android.content.DialogInterface.OnClickListener() {
+            .setItems(sub, new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
-                    toast(arr[w] + " · " + sub[w]);
-                    searchInput.setText(arr[w]);
+                    // 3.6.0：点结果直接建立定向会话，不再是「弹个名字 + 回填输入框」的无效动作
+                    final String id = ids.get(w);
+                    YuelModels.Peer pp = peers.get(w);
+                    if (pp != null) r.addPeerAsContact(id);
+                    String cid = r.findOrCreateConv(id, arr[w], 0);
+                    toast("已打开与 " + arr[w] + " 的会话");
+                    Intent i = new Intent(AddFriendActivity.this, ChatActivity.class);
+                    i.putExtra("conv", cid); startActivity(i);
                 }
             }).show();
     }
@@ -286,13 +299,29 @@ public final class AddFriendActivity extends AppCompatActivity implements YuelBu
             try { if (m.moveToFirst()) matched.add(n); } finally { m.close(); }
         }
         String msg = "系统通讯录 " + ns.size() + " 位 · 匹配到本机 YUEL 联系人 " + matched.size() + " 位";
-        if (!matched.isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            for (String n : matched) sb.append("· ").append(n).append('\n');
-            msg += "\n" + sb.toString();
+        if (matched.isEmpty()) {
+            new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("手机通讯录")
+                .setMessage(msg + "\n可先用「推荐好友」添加局域网对端，再用他们的昵称存进通讯录。")
+                .setPositiveButton("知道了", null).show();
+            return;
         }
-        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("手机通讯录").setMessage(msg)
-            .setPositiveButton("知道了", null).show();
+        final String[] arr = matched.toArray(new String[0]);
+        final YuelRepo fr = r;
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("手机通讯录 · " + msg)
+            .setItems(arr, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    // 3.6.0 匹配结果可直接打开真实会话，不再只是看一眼统计
+                    android.database.Cursor cc = fr.db().raw("SELECT id FROM contacts WHERE name=?",
+                            new String[]{arr[w]});
+                    String id = "";
+                    try { if (cc.moveToFirst()) id = cc.getString(0); } finally { cc.close(); }
+                    if (id.isEmpty()) return;
+                    String cid = fr.findOrCreateConv(id, arr[w], 0);
+                    Intent it = new Intent(AddFriendActivity.this, ChatActivity.class);
+                    it.putExtra("conv", cid); startActivity(it);
+                }
+            }).setNegativeButton("关闭", null).show();
     }
     @Override public void onRequestPermissionsResult(int r, String[] p, int[] g) {
         super.onRequestPermissionsResult(r, p, g);

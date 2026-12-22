@@ -151,6 +151,7 @@ public final class YuelRepo {
     /** 聊天列表摘要：结构化消息不把 JSON/索引串直接暴露出来 */
     private String summaryFor(int type, String body) {
         if (type == 1) return "[图片] " + mediaDisplay(body);
+        if (type == 2) return "[语音] " + mediaDisplay(body);
         if (type == 3) return "[文件] " + mediaDisplay(body);
         if (type == 4) return "[位置] " + locationBrief(body);
         if (type == 5) return "[转账] ¥" + jsonDouble(body, "amt", 0);
@@ -184,7 +185,8 @@ public final class YuelRepo {
         String localBody = "YUELF|" + key + "|" + name + "|" + file.getAbsolutePath();
         String mid = insertMessage(convId, selfId(), selfName(), localBody,
                 System.currentTimeMillis(), 1, kind);
-        touchConv(convId, kind == 1 ? "[图片] " + name : "[文件] " + name, 0);
+        touchConv(convId, kind == 1 ? "[图片] " + name : kind == 2 ? "[语音] " + name
+                : "[文件] " + name, 0);
         // 索引消息（不含本机路径）走加密链路，保证送达状态与离线补发
         String index = "YUELF|" + key + "|" + name;
         String token = YecCrypto.sealLan(c, "msg", selfId(), "broadcast", index);
@@ -531,14 +533,14 @@ public final class YuelRepo {
                     cid = ensureConv(cid, name, kind, from);
                 int mtype = j.optInt("type", 0);
                 String stored = plain, summary = summaryFor(mtype, plain);
-                if (mtype == 1 || mtype == 3) {
+                if (mtype == 1 || mtype == 2 || mtype == 3) {
                     // 索引串 → 绑定收件箱里已落盘的真实文件；文件晚到时由 onFileReceived 回填
                     String[] seg = plain.split("\\|", 4);
                     String key = seg.length > 1 ? seg[1] : "";
                     String disp = seg.length > 2 ? seg[2] : "媒体文件";
                     String path = db.inboxPath(key);
                     stored = "YUELF|" + key + "|" + disp + "|" + (path == null ? "" : path);
-                    summary = (mtype == 1 ? "[图片] " : "[文件] ") + disp;
+                    summary = (mtype == 1 ? "[图片] " : mtype == 2 ? "[语音] " : "[文件] ") + disp;
                 } else if (mtype == 5 || mtype == 6) {
                     // 3.0.0：只建「待领取」单据，绝不在收包时自动入账；领取由 claimTransfer 驱动
                     try {
@@ -622,7 +624,7 @@ public final class YuelRepo {
                 db.putInbox(key, path);
                 boolean bound = db.bindMediaBody(key, path); // 索引消息已到 → 立即回填真实路径
                 if (!cid.isEmpty() && conv(cid) != null)
-                    touchConv(cid, (kind == 1 ? "[图片] " : "[文件] ") + nm, 0);
+                    touchConv(cid, (kind == 1 ? "[图片] " : kind == 2 ? "[语音] " : "[文件] ") + nm, 0);
                 YuelBus.get().post("message");
                 YuelBus.get().post("file");
                 // 通知由索引消息统一发，文件到达只做真实路径回填与重绘，避免重复提醒

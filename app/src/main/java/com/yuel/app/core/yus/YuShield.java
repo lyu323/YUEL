@@ -115,6 +115,12 @@ public final class YuShield {
                 + "通话 invite 按当前心跳/会话名选真实对端，不再用 to 严格比对旧 selfId\n"
                 + "ring 回执让主叫显示「对方已响铃」并停止无脑重发；信令收发计数进入链路详情\n"
                 + "转账卡片宽橙金气泡：未收款 / 已被接收 / 已收款 三态由 claim 控制包闭环", safe);
+        r.add("无效果功能清零", "3.6.0 麦克风 MediaRecorder 真实录音（AAC/M4A→TCP+YEC 索引 type=2）\n"
+                + "语音气泡解析真实路径并 MediaPlayer 播放；接收端把 type=2 纳入收件箱绑定\n"
+                + "位置主动 requestLocationUpdates 单次更新 + 12s 超时 + 缓存先发，不再只吃 lastKnown\n"
+                + "加号面板接通「录音/视频文件」，搜索结果与通讯录匹配点击直接建会话\n"
+                + "会话信息、局域网状态改为可读 Dialog；抽屉/动态页 default 占位与 0 资源图标全部消除\n"
+                + "转账/红包文案统一为领取式：等待对方领取 → 已被接收 / 已收款", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -122,7 +128,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 21
+        return SIGNATURE.contains("1.0.0") && r.size() >= 22
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

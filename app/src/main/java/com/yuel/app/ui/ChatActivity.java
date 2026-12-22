@@ -44,6 +44,10 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     private HorizontalScrollView plusPager;
     private int plusPage = 0, pageWidth = 0;
     private String cameraPath = "";
+    private android.media.MediaRecorder voiceRecorder;
+    private java.io.File voiceFile;
+    private long voiceStart = 0;
+    private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -80,6 +84,10 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             @Override public void onClick(View v) { togglePlus(); }
         });
         setupPlusPanel();
+        View mic = findViewById(R.id.btn_voice);
+        if (mic != null) mic.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleVoice(); }
+        });
         View emoji = findViewById(R.id.btn_emoji);
         if (emoji != null) emoji.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { FeatureActivity.openForResult(ChatActivity.this, "emoji", 77); }
@@ -209,10 +217,10 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     private static final int[][] C2 = {
         {0xFF7E9BFF,0xFF4A63E8}, {0xFF53C7E8,0xFF1E8FC7}, {0xFF5BD08A,0xFF07B35A}, {0xFF4CA9FF,0xFF2D7DFF},
         {0xFFFFC95C,0xFFEFA821}, {0xFFFF9BA8,0xFFE4607A}, {0xFFC08BFF,0xFF8A4FE8}, {0xFF9BACC4,0xFF657895}};
-    private static final String[] P2 = {"视频通话","共享屏幕","收款码","扫一扫","收藏","名片","卡包","设置"};
+    private static final String[] P2 = {"视频通话","共享屏幕","收款码","扫一扫","录音","视频文件","名片","设置"};
     private static final int[] I2 = {R.drawable.ic_panel_video,R.drawable.ic_panel_cards,
-            R.drawable.ic_panel_qr,R.drawable.ic_panel_scan,R.drawable.ic_panel_favorite,
-            R.drawable.ic_panel_card,R.drawable.ic_panel_gift,R.drawable.ic_panel_settings};
+            R.drawable.ic_panel_qr,R.drawable.ic_panel_scan,R.drawable.ic_panel_mic,
+            R.drawable.ic_panel_file,R.drawable.ic_panel_card,R.drawable.ic_panel_settings};
     private void setupPlusPanel() {
         plusPanel = findViewById(R.id.plus_panel);
         plusPager = findViewById(R.id.plus_pager);
@@ -340,6 +348,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         if ("相册".equals(label)) { pickImage(); return; }
         if ("拍摄".equals(label)) { takePhoto(); return; }
         if ("文件".equals(label)) { pickFile(); return; }
+        if ("录音".equals(label)) { pickAudio(); return; }
+        if ("视频文件".equals(label)) { pickVideo(); return; }
         if ("位置".equals(label)) { sendLocation(); return; }
         if ("语音".equals(label)) { pickAudio(); return; }
         if ("红包".equals(label)) { moneyDialog("发红包", true); return; }
@@ -382,7 +392,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         final EditText note = new EditText(this); note.setHint("对象 / 备注");
         note.setTextColor(UiKit.text()); note.setHintTextColor(UiKit.sub()); box.addView(note);
         new androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(title + "（本机扣款，对端收到后自动到账）")
+            .setTitle(title + "（本机先扣款 · 对方领取后才到账）")
             .setView(box)
             .setPositiveButton("确认", new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
@@ -391,7 +401,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                     if (a <= 0) { toast("金额无效"); return; }
                     String n = note.getText().toString().trim();
                     boolean ok = YuelRepo.get(ChatActivity.this).transfer(convId, a, n, gift);
-                    toast(ok ? title + " ¥" + a + " 已扣款并发送，对端收到后自动到账"
+                    toast(ok ? title + " ¥" + a + " 已发出，等待对方领取（24小时未领自动退还）"
                             : "发送失败，未扣款");
                     render();
                 }
@@ -429,7 +439,50 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             startActivityForResult(Intent.createChooser(i, "选择文件"), 82);
         } catch (Throwable t) { toast("本机无文件选择器"); }
     }
-    /** 真实位置：LocationManager 定位 → 结构化位置消息，对端渲染可打开地图的卡片 */
+    /** 3.6.0 真实录音：MediaRecorder 录 AAC/M4A 到 App 私有目录 → TCP 字节流 + YEC 索引消息（type=2） */
+    private void toggleVoice() {
+        if (voiceRecorder != null) { stopVoice(true); return; }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, 96);
+            return;
+        }
+        try {
+            voiceFile = new java.io.File(mediaDir(), "voice_" + System.currentTimeMillis() + ".m4a");
+            voiceRecorder = new android.media.MediaRecorder();
+            voiceRecorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            voiceRecorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            voiceRecorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            voiceRecorder.setAudioSamplingRate(44100);
+            voiceRecorder.setAudioEncodingBitRate(64000);
+            voiceRecorder.setOutputFile(voiceFile.getAbsolutePath());
+            voiceRecorder.prepare(); voiceRecorder.start();
+            voiceStart = System.currentTimeMillis();
+            toast("录音中…再点麦克风结束并发送");
+            voiceHandler.postDelayed(new Runnable() {
+                @Override public void run() { if (voiceRecorder != null) stopVoice(true); }
+            }, 60000L); // 最长 60 秒自动结束，避免无限占用麦克风
+        } catch (Throwable t) { stopVoice(false); toast("录音启动失败，请检查麦克风权限"); }
+    }
+    private void stopVoice(boolean send) {
+        voiceHandler.removeCallbacksAndMessages(null);
+        try { if (voiceRecorder != null) { voiceRecorder.stop(); voiceRecorder.release(); } }
+        catch (Throwable ignored) {}
+        voiceRecorder = null;
+        if (send && voiceFile != null && voiceFile.exists() && voiceFile.length() > 0) {
+            long sec = Math.max(1L, (System.currentTimeMillis() - voiceStart) / 1000L);
+            boolean ok = YuelRepo.get(this).sendMedia(convId, voiceFile, 2, "语音 " + sec + "秒.m4a");
+            toast(ok ? "语音已发送（" + sec + "秒 · 真实文件）" : "语音发送失败");
+            render();
+        }
+        voiceFile = null;
+    }
+
+    /** 3.6.0 真实位置：先取缓存，缓存陈旧/为空时主动请求单次定位更新（12 秒超时兜底） */
+    private android.location.LocationManager locManager;
+    private android.location.LocationListener locListener;
+    private Runnable locTimeout;
+    private boolean locSent = false;
     private void sendLocation() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -439,43 +492,71 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             return;
         }
         try {
-            android.location.LocationManager lm =
-                    (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
-            android.location.Location loc = null;
-            if (lm != null) {
-                for (String p : lm.getProviders(true)) {
-                    android.location.Location l = lm.getLastKnownLocation(p);
-                    if (l != null && (loc == null || l.getTime() > loc.getTime())) loc = l;
-                }
+            locManager = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+            if (locManager == null) { toast("本机无定位服务"); return; }
+            android.location.Location cached = bestCachedLocation(locManager);
+            if (cached != null && System.currentTimeMillis() - cached.getTime() < 120000L) {
+                publishLocation(cached); return;
             }
-            if (loc == null) { toast("暂无定位缓存，请开启定位后重试"); return; }
-            boolean ok = YuelRepo.get(this).sendLocationMsg(convId,
-                    loc.getLatitude(), loc.getLongitude(), loc.getAccuracy());
-            toast(ok ? "已发送真实位置" : "位置发送失败"); render();
+            String provider = locManager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+                    ? android.location.LocationManager.GPS_PROVIDER
+                    : (locManager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+                    ? android.location.LocationManager.NETWORK_PROVIDER : "");
+            if (provider.isEmpty()) { toast("请先在系统中开启定位服务"); return; }
+            toast("正在定位…（最多 12 秒）"); locSent = false;
+            final android.location.LocationManager lm = locManager;
+            locListener = new android.location.LocationListener() {
+                @Override public void onLocationChanged(android.location.Location l) {
+                    if (locSent) return;
+                    locSent = true;
+                    try { lm.removeUpdates(this); } catch (Throwable ignored) {}
+                    if (locTimeout != null) voiceHandler.removeCallbacks(locTimeout);
+                    publishLocation(l);
+                }
+                @Override public void onStatusChanged(String p, int st, android.os.Bundle e) {}
+                @Override public void onProviderEnabled(String p) {}
+                @Override public void onProviderDisabled(String p) {}
+            };
+            if (cached != null) publishLocation(cached); // 有旧缓存先发一版，避免用户干等
+            lm.requestLocationUpdates(provider, 0L, 0f, locListener,
+                    android.os.Looper.getMainLooper());
+            locTimeout = new Runnable() {
+                @Override public void run() {
+                    try { if (locListener != null) lm.removeUpdates(locListener); } catch (Throwable ignored) {}
+                    if (!locSent) toast("定位超时，请到开阔处或开启 GPS 后重试");
+                }
+            };
+            voiceHandler.postDelayed(locTimeout, 12000L);
         } catch (Throwable t) { toast("定位不可用"); }
+    }
+    private android.location.Location bestCachedLocation(android.location.LocationManager lm) {
+        android.location.Location best = null;
+        try {
+            for (String p : lm.getProviders(true)) {
+                android.location.Location l = lm.getLastKnownLocation(p);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            }
+        } catch (Throwable ignored) {}
+        return best;
+    }
+    private void publishLocation(android.location.Location loc) {
+        boolean ok = YuelRepo.get(this).sendLocationMsg(convId,
+                loc.getLatitude(), loc.getLongitude(), loc.getAccuracy());
+        toast(ok ? "已发送真实位置" : "位置发送失败");
+        render();
     }
     @Override public void onRequestPermissionsResult(int r, String[] p, int[] g) {
         super.onRequestPermissionsResult(r, p, g);
-        if (r == 95 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) sendLocation();
+        if (g == null || g.length == 0 || g[0] != PackageManager.PERMISSION_GRANTED) return;
+        if (r == 95) sendLocation();
+        else if (r == 96) toggleVoice();
     }
-    private java.io.File mediaDir() {
-        java.io.File dir = new java.io.File(getFilesDir(), "yuel_media");
-        if (!dir.exists()) dir.mkdirs();
-        return dir;
-    }
-    private String displayName(Uri u, String fallback) {
-        try {
-            android.database.Cursor c = getContentResolver().query(u, null, null, null, null);
-            if (c != null) {
-                try {
-                    if (c.moveToFirst()) {
-                        int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                        if (i >= 0) { String n = c.getString(i); if (n != null && !n.isEmpty()) return n; }
-                    }
-                } finally { c.close(); }
-            }
-        } catch (Throwable ignored) {}
-        return fallback;
+    @Override protected void onDestroy() {
+        stopVoice(false); UiKit.stopAudio();
+        try { if (locManager != null && locListener != null) locManager.removeUpdates(locListener); }
+        catch (Throwable ignored) {}
+        voiceHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
     /** Uri → App 私有 yuel_media 真实落盘 → TCP 字节流 + YEC 索引消息 */
     private void sendUri(Uri u, String prefix, String ext) {
@@ -488,11 +569,15 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             byte[] b = new byte[8192]; int n;
             while ((n = in.read(b)) > 0) fo.write(b, 0, n);
             fo.close(); in.close();
-            boolean ok = YuelRepo.get(this).sendMedia(convId, out, 3, name);
+            // 3.6.0：音频走语音气泡（type=2），视频/其它走文件卡片（type=3）
+            int kind = ".audio".equals(ext) || (name != null && (name.endsWith(".m4a")
+                    || name.endsWith(".mp3") || name.endsWith(".aac") || name.endsWith(".wav"))) ? 2 : 3;
+            boolean ok = YuelRepo.get(this).sendMedia(convId, out, kind, name);
             toast(ok ? "已发送 " + name + "（真实文件）" : "发送失败"); render();
         } catch (Throwable t) { toast("读取文件失败"); }
     }
     @Override public void onBackPressed() {
+        UiKit.stopAudio();
         if (plusPanel != null && plusPanel.getVisibility() == View.VISIBLE) { closePlus(); return; }
         super.onBackPressed();
     }
@@ -528,9 +613,20 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                 new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         if (w == 0) {
-                            toast("会话 " + (cv == null ? convId : cv.name)
-                                    + " · 类型 " + (cv == null ? 0 : cv.kind)
-                                    + " · 消息 " + r.db().messages(convId).size() + " 条");
+                            YuelModels.Peer peer = null;
+                            if (cv != null && cv.peerId != null)
+                                for (YuelModels.Peer p : r.activePeers())
+                                    if (p.id.equals(cv.peerId)) { peer = p; break; }
+                            new androidx.appcompat.app.AlertDialog.Builder(ChatActivity.this)
+                                .setTitle("会话信息")
+                                .setMessage("名称：" + (cv == null ? convId : cv.name)
+                                        + "\n类型：" + (cv == null || cv.kind == 0 ? "单聊"
+                                            : cv.kind == 1 ? "群聊" : "频道")
+                                        + "\n消息：" + r.db().messages(convId).size() + " 条"
+                                        + "\n对端：" + (cv == null || cv.peerId == null ? "无" : cv.peerId)
+                                        + (peer == null ? "" : "\n在线 IP：" + peer.ip
+                                            + "\n心跳：" + (System.currentTimeMillis() - peer.lastSeen) / 1000L + " 秒前"))
+                                .setPositiveButton("关闭", null).show();
                         } else if (w == 1) {
                             r.db().exec("DELETE FROM messages WHERE conv_id=?", convId);
                             r.db().exec("UPDATE conversations SET badge=0,summary='' WHERE id=?", convId);

@@ -274,7 +274,7 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
                     String n = note.getText().toString().trim();
                     boolean gift = prefix.startsWith("红包") || prefix.startsWith("礼物");
                     boolean ok = YuelRepo.get(WalletActivity.this).transfer(convId, a, n, gift);
-                    toast(ok ? title + " ¥" + a + " 已扣款并发送，对端收到后自动到账"
+                    toast(ok ? title + " ¥" + a + " 已发出，等待对方领取（24小时未领自动退还）"
                             : "发送失败，未扣款");
                     render();
                 }

@@ -19,7 +19,9 @@ public final class YuelIcons {
             case "会员中心": return R.drawable.ic_feat_favorite;
             case "个性装扮": return R.drawable.ic_feat_settings;
             case "账号安全中心": return R.drawable.ic_set_shield;
-            default: return 0;
+            case "创建群聊": case "创建频道": case "加好友/群":
+                return R.drawable.ic_feat_search;
+            default: return R.drawable.ic_feat_settings; // 3.6.0 杜绝 0 资源导致的空图标/崩溃
         }
     }
     public static final int[] ALL = {

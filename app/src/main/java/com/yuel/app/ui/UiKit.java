@@ -248,15 +248,26 @@ public final class UiKit {
         } else if (type == 5 || type == 6) {
             holder.addView(transferCard(c, mine, s, type == 6));
         } else if (type == 2) {
+            // 3.6.0 语音气泡：解析 YUELF|key|显示名|真实路径，点击用 MediaPlayer 播放，不再显示索引串
+            String[] seg = (s == null ? "" : s).split("\\|", 4);
+            final String path = seg.length > 3 ? seg[3] : "";
+            String disp = seg.length > 2 ? seg[2] : "语音消息";
+            boolean exists = !path.isEmpty() && new java.io.File(path).exists();
             LinearLayout v = new LinearLayout(c);
             v.setOrientation(LinearLayout.HORIZONTAL); v.setGravity(Gravity.CENTER_VERTICAL);
             v.setBackground(YuelDress.bubble(c, true, 16));
             v.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
             ImageView sp = new ImageView(c); sp.setImageResource(R.drawable.ic_speaker);
+            sp.setColorFilter(mine ? 0xFFFFFFFF : brand());
             v.addView(sp, new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18)));
-            TextView t = text(c, s == null ? "语音" : s, 13, 0xFFFFFFFF, true);
+            TextView t = text(c, (exists ? "▶ " : "") + disp
+                    + (exists ? "" : "（语音传输中）"), 13,
+                    mine ? 0xFFFFFFFF : text(), true);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
             tp.leftMargin = dp(c, 8); t.setLayoutParams(tp); v.addView(t);
+            if (exists) v.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View w) { playAudio(c, path); }
+            });
             holder.addView(v, new LinearLayout.LayoutParams(-2, -2));
         } else {
             holder.addView(textBubble(c, mine, s == null ? "" : s));
@@ -517,6 +528,30 @@ public final class UiKit {
             });
         }
         return wrap;
+    }
+
+    /** 3.6.0 语音消息真实播放：同一时刻只放一个，点第二下停止，退出页面自动释放 */
+    private static android.media.MediaPlayer voicePlayer;
+    private static volatile String voicePlaying = "";
+    public static synchronized void playAudio(Context c, String path) {
+        if (path == null || path.isEmpty()) return;
+        if (path.equals(voicePlaying)) { stopAudio(); return; }
+        stopAudio();
+        try {
+            android.media.MediaPlayer mp = new android.media.MediaPlayer();
+            mp.setDataSource(path); mp.prepare(); mp.start();
+            mp.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(android.media.MediaPlayer m) { stopAudio(); }
+            });
+            voicePlayer = mp; voicePlaying = path;
+        } catch (Throwable ignored) {
+            android.widget.Toast.makeText(c, "该语音文件无法播放", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+    public static synchronized void stopAudio() {
+        try { if (voicePlayer != null) { voicePlayer.stop(); voicePlayer.release(); } }
+        catch (Throwable ignored) {}
+        voicePlayer = null; voicePlaying = "";
     }
 
     private static TextView textBubble(Context c, boolean mine, String s) {

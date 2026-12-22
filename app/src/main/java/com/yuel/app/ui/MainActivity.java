@@ -345,7 +345,12 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             case "钱包": startActivity(new Intent(this, WalletActivity.class)); break;
             case "账号安全中心": startActivity(new Intent(this, SecurityActivity.class)); break;
             case "设置": startActivity(new Intent(this, SettingsActivity.class)); break;
-            default: toast(n);
+            case "创建群聊": case "创建频道": case "加好友/群": case "传文件": case "收付款":
+                plusMenu(findViewById(R.id.btn_plus)); break;
+            case "文件": startActivity(new Intent(this, FilesActivity.class)); break;
+            case "会员中心": FeatureActivity.open(this, "member"); break;
+            case "个性装扮": FeatureActivity.open(this, "dress"); break;
+            default: FeatureActivity.open(this, "diagnostics"); break;
         }
     }
     private void publishMoment() {
@@ -529,7 +534,13 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             case "个性装扮": FeatureActivity.open(this, "dress"); break;
             case "账号安全中心": startActivity(new Intent(this, SecurityActivity.class)); break;
             case "设置": startActivity(new Intent(this, SettingsActivity.class)); break;
-            default: toast(n);
+            case "扫一扫": startActivity(new Intent(this, ScanActivity.class)); break;
+            case "搜索": FeatureActivity.open(this, "search"); break;
+            case "表情": FeatureActivity.open(this, "emoji"); break;
+            case "卡包": FeatureActivity.open(this, "cards"); break;
+            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
+                onFeatureEntry(n); break;
+            default: FeatureActivity.open(this, "diagnostics"); break;
         }
     }
     private void toast(String s) { try { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {} }
