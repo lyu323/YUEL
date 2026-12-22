@@ -66,7 +66,17 @@ public final class CameraScanActivity extends Activity implements SurfaceHolder.
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
-        hints.put(DecodeHintType.POSSIBLE_FORMATS, EnumSet.of(BarcodeFormat.QR_CODE));
+        // 3.7.0：formats=1d 时只解一维条码，默认 QR + 一维全格式
+        boolean oneD = "1d".equals(getIntent().getStringExtra("formats"));
+        hints.put(DecodeHintType.POSSIBLE_FORMATS, oneD
+                ? EnumSet.of(BarcodeFormat.CODE_128, BarcodeFormat.CODE_39,
+                        BarcodeFormat.CODE_93, BarcodeFormat.EAN_13, BarcodeFormat.EAN_8,
+                        BarcodeFormat.UPC_A, BarcodeFormat.UPC_E, BarcodeFormat.ITF,
+                        BarcodeFormat.CODABAR)
+                : EnumSet.of(BarcodeFormat.QR_CODE, BarcodeFormat.CODE_128,
+                        BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.EAN_13,
+                        BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
+                        BarcodeFormat.ITF, BarcodeFormat.CODABAR));
         hints.put(DecodeHintType.CHARACTER_SET, "UTF-8");
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFF0B1018);
@@ -108,9 +118,11 @@ public final class CameraScanActivity extends Activity implements SurfaceHolder.
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, -2);
         bp.gravity = Gravity.BOTTOM; bp.leftMargin = dd(14); bp.rightMargin = dd(14); bp.bottomMargin = dd(26);
         bottom.setLayoutParams(bp);
-        tip = UiKit.text(this, "将 YUEL 二维码完整放入取景框", 15, 0xFFFFFFFF, true);
+        tip = UiKit.text(this, oneD ? "将条形码对准取景框横线" : "将 YUEL 二维码完整放入取景框",
+                15, 0xFFFFFFFF, true);
         tip.setGravity(Gravity.CENTER); bottom.addView(tip);
-        subTip = UiKit.text(this, "支持名片 / 收款 / 频道 / 文本码 · 自动识别", 11, 0xFF9AA8BE, false);
+        subTip = UiKit.text(this, oneD ? "支持 EAN / UPC / Code128 / Code39 / ITF · 自动识别"
+                : "支持名片 / 收款 / 频道 / 文本码 · 自动识别", 11, 0xFF9AA8BE, false);
         subTip.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.topMargin = dd(4); sp.bottomMargin = dd(16); subTip.setLayoutParams(sp); bottom.addView(subTip);

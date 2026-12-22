@@ -787,14 +787,16 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
     }
     private void renewMember() {
         YuelRepo r = YuelRepo.get(this);
+        // 3.7.0：先真实扣款成功，再写会员状态与有效期；不足时绝不假装续期成功
+        if (!r.pay("会员续费 · SVIP8", 18.0, "本地账本记账，不产生真实资金")) {
+            toast("余额不足，续费未生效，请先到钱包充值"); render(); return;
+        }
         r.setSetting("member", "1");
         String exp = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
                 .format(new Date(System.currentTimeMillis() + 365L * 24 * 3600 * 1000));
         r.setSetting("member_expire", exp);
-        toast(r.pay("会员续费 · SVIP8", 18.0, "本地账本记账，不产生真实资金")
-                ? "续费成功（本地账本）" : "余额不足，请先到钱包充值");
         YuelBus.get().post("member"); YuelBus.get().post("wallet");
-        toast("已续期至 " + exp + "，¥18 记入本地账本"); render();
+        toast("续费成功，已续期至 " + exp + "，¥18 记入本地账本"); render();
     }
 
     // ---------- 个性装扮（对应图4）：分类 / 2 列商品卡 / 真实购买与应用的本地账本 ----------
@@ -962,8 +964,11 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         boolean off = id.equals(YuelDress.slot(this, cat));
         YuelDress.setSlot(this, cat, off ? "" : id);
         r.setSetting("dress_active", off ? "" : id);
-        YuelBus.get().post("dress");
-        toast(off ? "已取消「" + cat + "」装扮，其他分类保持不变" : "已应用 " + label + "（" + cat + "）");
+        YuelDress.sync(this); // 3.7.0 主题立刻作用于全局强调色
+        YuelBus.get().post("dress"); YuelBus.get().post("theme");
+        toast(off ? "已取消「" + cat + "」装扮，其他分类保持不变"
+                : "已应用 " + label + "（" + cat + "）"
+                    + ("主题".equals(cat) && !off ? " · 全局按钮与强调色已切换" : ""));
         drawDressBody();
     }
     private void dressSearch() {
@@ -1007,7 +1012,8 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
                         } else {
                             r.setSetting("dress_owned", ""); r.setSetting("dress_active", "");
                             for (String k : YuelDress.SLOTS) r.setSetting(k, "");
-                            YuelBus.get().post("dress");
+                            YuelDress.sync(FeatureActivity.this);
+                            YuelBus.get().post("dress"); YuelBus.get().post("theme");
                             toast("已清空装扮与四类槽位"); drawDressBody();
                         }
                     }
@@ -1099,12 +1105,18 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         final YuelRepo r = YuelRepo.get(this);
         card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
             x.addView(UiKit.text(x.getContext(), "当前状态：" + r.setting("status", "在线"), 15, UiKit.brand(), true));
+            for (YuelModels.Peer p : r.activePeers())
+                x.addView(UiKit.text(x.getContext(), p.name + " · " + p.status
+                        + (p.city == null || p.city.isEmpty() ? "" : " · " + p.city)
+                        + " · " + p.ip, 12, UiKit.sub(), false));
         }});
         String[] ss = {"在线", "忙碌", "隐身", "请勿打扰", "Q我吧"};
         for (final String s : ss) row(s, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                r.setSetting("status", s); YuelTransport.get().sendHello(true, null);
-                YuelBus.get().post("status"); toast("状态已设为 " + s + "，并广播给局域网对端");
+                r.setSetting("status", s);
+                r.refreshDiscovery(); // 3.7.0 立即 HELLO 携带新状态，对端 peers 表落库
+                YuelBus.get().post("status");
+                toast("状态已设为 " + s + "，已广播给 " + r.activePeers().size() + " 台在线对端");
             }
         });
     }
@@ -1112,10 +1124,16 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         final YuelRepo r = YuelRepo.get(this);
         card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
             x.addView(UiKit.text(x.getContext(), "当前城市：" + r.setting("city", "桂平"), 15, UiKit.brand(), true));
+            for (YuelModels.Peer p : r.activePeers())
+                x.addView(UiKit.text(x.getContext(), p.name + " · " + p.city
+                        + " · " + p.status, 12, UiKit.sub(), false));
         }});
         String[] cs = {"桂平", "贵港", "南宁", "广州", "深圳", "北京"};
         for (final String s : cs) row(s, new View.OnClickListener() {
-            @Override public void onClick(View v) { r.setSetting("city", s); YuelBus.get().post("city"); toast("城市已设为 " + s); }
+            @Override public void onClick(View v) {
+                r.setSetting("city", s); r.refreshDiscovery();
+                YuelBus.get().post("city"); toast("城市已设为 " + s + "，已随 HELLO 广播");
+            }
         });
     }
 

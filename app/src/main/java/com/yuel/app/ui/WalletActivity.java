@@ -240,8 +240,8 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
                 }
             }).setNegativeButton("取消", null).show();
     }
-    /** 转账 / 红包：先选真实对端会话，再本机扣款 + 加密到账包，对端收到即自动入账；
-     *  没有可选对端时明确拒绝扣款，杜绝"扣了钱对方没到账"。 */
+    /** 3.7.0 转账 / 红包：先选真实对端会话，再本机扣款 + 加密待领取包；
+     *  对端点领取才入账、24 小时未领自动退还；没有可选对端时明确拒绝扣款。 */
     private void moneyDialog(final String title, final String prefix) {
         final YuelRepo r = YuelRepo.get(this);
         final java.util.List<YuelModels.Conv> cs = new java.util.ArrayList<>();

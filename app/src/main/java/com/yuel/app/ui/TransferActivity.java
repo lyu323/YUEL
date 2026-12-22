@@ -12,12 +12,13 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.yuel.app.data.YuelBus;
 import com.yuel.app.data.YuelModels;
 import com.yuel.app.data.YuelRepo;
 import com.yuel.app.net.YuelTransport;
 
 /** 真实文件传输：SAF 选文件 → TCP 发到局域网对端；接收文件落 files 目录并入库。 */
-public final class TransferActivity extends AppCompatActivity {
+public final class TransferActivity extends AppCompatActivity implements YuelBus.Listener {
     private static final int PICK = 72;
     private LinearLayout list;
 
@@ -39,8 +40,10 @@ public final class TransferActivity extends AppCompatActivity {
         TextView hello = UiKit.button(this, "刷新局域网发现", UiKit.green());
         hello.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                YuelTransport.get().sendHello(true, null);
-                toast("已广播 HELLO，刷新对端列表");
+                // 3.7.0：清理僵尸对端 + 立即 HELLO + 重绘列表，按钮不再只弹 toast
+                int n = YuelRepo.get(TransferActivity.this).refreshDiscovery();
+                render();
+                toast(n > 0 ? "已刷新发现，清除 " + n + " 条过期设备" : "已刷新局域网发现");
             }
         });
         root.addView(hello);
@@ -48,15 +51,21 @@ public final class TransferActivity extends AppCompatActivity {
         root.addView(list);
         setContentView(root);
         render();
+        YuelBus.get().register(this);
     }
+    @Override protected void onDestroy() { YuelBus.get().unregister(this); super.onDestroy(); }
+    @Override public void onDataChanged(String reason) { render(); }
 
     private void render() {
         list.removeAllViews();
         YuelRepo r = YuelRepo.get(this);
         LinearLayout c = UiKit.card(this);
-        c.addView(UiKit.text(this, "已发现对端 " + r.db().peers().size() + " 台", 14, UiKit.brand(), true));
-        for (YuelModels.Peer p : r.db().peers())
-            c.addView(UiKit.text(this, p.name + " · " + p.ip, 12, UiKit.sub(), false));
+        java.util.List<YuelModels.Peer> ps = r.activePeers();
+        c.addView(UiKit.text(this, "在线对端 " + ps.size() + " 台", 14, UiKit.brand(), true));
+        for (YuelModels.Peer p : ps)
+            c.addView(UiKit.text(this, p.name + " · " + p.ip
+                    + (p.status == null || p.status.isEmpty() ? "" : " · " + p.status),
+                    12, UiKit.sub(), false));
         c.addView(UiKit.text(this, YuelTransport.get().status(), 12, UiKit.sub(), false));
         list.addView(c);
         LinearLayout f = UiKit.card(this);
@@ -64,7 +73,17 @@ public final class TransferActivity extends AppCompatActivity {
         int n = 0;
         Cursor cu = r.db().raw("SELECT body FROM messages WHERE type=3 ORDER BY ts DESC LIMIT 30", null);
         try {
-            while (cu.moveToNext()) { f.addView(UiKit.text(this, cu.getString(0), 12, UiKit.sub(), false)); n++; }
+            while (cu.moveToNext()) {
+                String body = cu.getString(0) == null ? "" : cu.getString(0);
+                String[] seg = body.split("\\|", 4);
+                String nm = seg.length > 2 ? seg[2]
+                        : (body.length() > 42 ? body.substring(0, 42) + "…" : body);
+                if (nm.isEmpty()) nm = "接收文件";
+                f.addView(UiKit.text(this, "📎 " + nm
+                        + (seg.length > 3 && !seg[3].isEmpty() ? " · 已落盘" : ""),
+                        12, UiKit.sub(), false));
+                n++;
+            }
         } finally { cu.close(); }
         if (n == 0) f.addView(UiKit.text(this, "暂无接收文件", 12, UiKit.sub(), false));
         list.addView(f);

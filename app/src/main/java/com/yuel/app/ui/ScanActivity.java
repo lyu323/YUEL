@@ -77,7 +77,11 @@ public final class ScanActivity extends AppCompatActivity {
             @Override public void onClick(View v) { openCamera(); }
         }));
         modes.addView(mode("条形码", "▥", new View.OnClickListener() {
-            @Override public void onClick(View v) { result.setText("当前识别 QR 码 / YUEL 码，条形码请使用「手动输入」"); }
+            @Override public void onClick(View v) {
+                result.setText("条形码模式：将商品条码对准取景框横线，识别结果会存入扫码记录");
+                Intent i = new Intent(ScanActivity.this, CameraScanActivity.class);
+                i.putExtra("formats", "1d"); startActivity(i);
+            }
         }));
         modes.addView(mode("我的码", "▦", new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(ScanActivity.this, QrActivity.class)); }
@@ -106,7 +110,10 @@ public final class ScanActivity extends AppCompatActivity {
     private GradientDrawable round(int color, int r) {
         GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dd(r)); return d;
     }
-    private void openCamera() { startActivity(new Intent(this, CameraScanActivity.class)); }
+    private void openCamera() {
+        result.setText("二维码模式：支持 YUEL 名片 / 收款码 / 频道码 / 文本码");
+        startActivity(new Intent(this, CameraScanActivity.class));
+    }
     private LinearLayout mode(String label, String sym, View.OnClickListener click) {
         LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
         v.setGravity(Gravity.CENTER_HORIZONTAL);

@@ -30,7 +30,11 @@ public final class UiKit {
     public static int text() { return dark ? 0xFFE9EDF5 : TEXT; }
     public static int sub() { return dark ? 0xFF8A93A5 : SUB; }
     public static int line() { return dark ? 0xFF2A3345 : LINE; }
-    public static int brand() { return dark ? 0xFF5B9BFF : BRAND; }
+    /** 3.7.0 主题装扮真实生效：全局按钮/链接/强调色随「主题」槽切换 */
+    public static int brand() {
+        int t = YuelDress.themeColor();
+        return t != 0 ? t : (dark ? 0xFF5B9BFF : BRAND);
+    }
     public static int green() { return GREEN; }
     public static int red() { return RED; }
     /** 把裁剪图标缩放成可放入输入框的小 drawable */

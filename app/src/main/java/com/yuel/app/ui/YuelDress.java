@@ -12,7 +12,14 @@ public final class YuelDress {
     public static final String[] LABELS = {"海洋气泡", "星野头像框", "极简主题", "猫爪挂件", "夜色气泡", "金边头像框"};
     public static final String[] CATS = {"气泡", "头像框", "主题", "挂件"};
     public static final String[] SLOTS = {"dress_bubble", "dress_frame", "dress_theme", "dress_pendant"};
+    private static volatile int themeAccent = 0;
     private YuelDress() {}
+    /** 3.7.0：主题槽同步到全局静态强调色缓存，UiKit.brand() 据此返回真实主题色 */
+    public static void sync(Context c) {
+        try { themeAccent = "d_minimal".equals(slot(c, "主题")) ? 0xFF334155 : 0; }
+        catch (Throwable ignored) { themeAccent = 0; }
+    }
+    public static int themeColor() { return themeAccent; }
 
     public static String slotKey(String cat) {
         for (int i = 0; i < CATS.length; i++) if (CATS[i].equals(cat)) return SLOTS[i];
@@ -35,9 +42,8 @@ public final class YuelDress {
     public static String label(Context c) { return labelOf(active(c)); }
     /** 主题槽单独决定强调色，其他分类互不干扰 */
     public static int accent(Context c) {
-        String t = slot(c, "主题");
-        if ("d_minimal".equals(t)) return 0xFF334155;
-        return UiKit.brand();
+        sync(c);
+        return themeAccent != 0 ? themeAccent : UiKit.BRAND;
     }
     /** 我方气泡只由「气泡」槽决定；对方气泡始终跟随表面色 */
     public static GradientDrawable bubble(Context c, boolean mine, int radiusDp) {
@@ -80,7 +86,7 @@ public final class YuelDress {
             for (int i = 0; i < SLOTS.length; i++) YuelRepo.get(c).setSetting(SLOTS[i], "");
             setSlot(c, "气泡", "d_ocean");
             ok = ok && "d_ocean".equals(slot(c, "气泡")) && frame(c) == null && !hasPendant(c)
-                    && accent(c) == UiKit.brand() && bubble(c, true, 16) != null;
+                    && accent(c) == UiKit.BRAND && bubble(c, true, 16) != null;
             // 2) 再设头像框，气泡不受影响（核心回归：换头像框不会丢气泡）
             setSlot(c, "头像框", "d_star");
             ok = ok && "d_ocean".equals(slot(c, "气泡")) && frame(c) != null && !hasPendant(c);
@@ -94,6 +100,7 @@ public final class YuelDress {
             // 3) 恢复现场
             for (int i = 0; i < SLOTS.length; i++) YuelRepo.get(c).setSetting(SLOTS[i], old[i]);
             YuelRepo.get(c).setSetting("dress_active", oldActive);
+            sync(c);
             return ok;
         } catch (Throwable t) { return false; }
     }

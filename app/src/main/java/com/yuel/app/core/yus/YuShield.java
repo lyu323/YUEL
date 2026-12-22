@@ -121,6 +121,12 @@ public final class YuShield {
                 + "加号面板接通「录音/视频文件」，搜索结果与通讯录匹配点击直接建会话\n"
                 + "会话信息、局域网状态改为可读 Dialog；抽屉/动态页 default 占位与 0 资源图标全部消除\n"
                 + "转账/红包文案统一为领取式：等待对方领取 → 已被接收 / 已收款", safe);
+        r.add("设置项真实生效守护", "3.7.0 HELLO 携带 status/city，DB v11 peers 增列并落库，对端可见\n"
+                + "主题槽同步全局强调色缓存，UiKit.brand() 随装扮切换；挂件/头像框/气泡互不影响\n"
+                + "会员续费先 pay 成功再写 member/expire，余额不足不假装续期\n"
+                + "条形码模式接 ZXing 10 种格式（QR + 一维），相册/相机/手动输入共用全格式解码\n"
+                + "传输页「刷新局域网发现」清僵尸 + 立即 HELLO + 重绘；接收记录显示真实文件名\n"
+                + "链路诊断刷新发现、钱包领取式文案口径与实现一致", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -128,7 +134,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 22
+        return SIGNATURE.contains("1.0.0") && r.size() >= 23
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

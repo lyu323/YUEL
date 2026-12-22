@@ -11,6 +11,7 @@ import com.yuel.app.net.YuelBt;
 import com.yuel.app.net.YuelService;
 import com.yuel.app.net.YuelTransport;
 import com.yuel.app.ui.UiKit;
+import com.yuel.app.ui.YuelDress;
 
 /** YUEL 2.9.1 Application：两个核心系统 + 真实数据层 + 真实局域网传输串行启动。 */
 public final class YuelApp extends Application {
@@ -21,6 +22,7 @@ public final class YuelApp extends Application {
         try {
             YuelRepo repo = YuelRepo.get(this);
             UiKit.dark = "1".equals(repo.setting("night", "0"));
+            YuelDress.sync(this);
             AppCompatDelegate.setDefaultNightMode(UiKit.dark
                     ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
         } catch (Throwable ignored) {}

@@ -47,7 +47,12 @@ public final class YuelQr {
     private static Map<DecodeHintType, Object> hints() {
         Map<DecodeHintType, Object> h = new EnumMap<>(DecodeHintType.class);
         h.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
-        h.put(DecodeHintType.POSSIBLE_FORMATS, EnumSet.of(BarcodeFormat.QR_CODE));
+        // 3.7.0：相册/通用解码同时支持 QR 与一维条码，条形码模式不再只是摆设
+        h.put(DecodeHintType.POSSIBLE_FORMATS, EnumSet.of(
+                BarcodeFormat.QR_CODE, BarcodeFormat.CODE_128, BarcodeFormat.CODE_39,
+                BarcodeFormat.CODE_93, BarcodeFormat.EAN_13, BarcodeFormat.EAN_8,
+                BarcodeFormat.UPC_A, BarcodeFormat.UPC_E, BarcodeFormat.ITF,
+                BarcodeFormat.CODABAR));
         h.put(DecodeHintType.CHARACTER_SET, "UTF-8");
         return h;
     }

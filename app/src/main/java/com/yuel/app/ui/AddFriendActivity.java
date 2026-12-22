@@ -154,6 +154,8 @@ public final class AddFriendActivity extends AppCompatActivity implements YuelBu
             mid.addView(UiKit.text(this, p.name == null ? p.id : p.name, 15, UiKit.text(), true));
             mid.addView(UiKit.text(this, (p.ip != null && p.ip.startsWith("bt:")
                     ? "蓝牙可达 · " : "在线 · ") + (p.ip == null ? p.id : p.ip)
+                    + (p.status == null || p.status.isEmpty() ? "" : " · " + p.status)
+                    + (p.city == null || p.city.isEmpty() ? "" : " · " + p.city)
                     + " · " + (System.currentTimeMillis() - p.lastSeen) / 1000L + "秒前心跳", 11, UiKit.sub(), false));
             row.addView(mid);
             TextView add = addPill();

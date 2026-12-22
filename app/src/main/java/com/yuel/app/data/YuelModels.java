@@ -49,7 +49,7 @@ public final class YuelModels {
         public long ts, expire, claimTs;
     }
     public static final class Peer {
-        public String id, name, ip;
+        public String id, name, ip, status, city;
         public long lastSeen;
     }
 }

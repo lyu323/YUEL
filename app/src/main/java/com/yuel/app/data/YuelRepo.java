@@ -503,6 +503,9 @@ public final class YuelRepo {
                 ContentValues v = new ContentValues();
                 v.put("id", pid); v.put("name", j.optString("name", "YUEL 用户"));
                 v.put("ip", effIp); v.put("last_seen", System.currentTimeMillis());
+                // 3.7.0：对端在线状态与城市真实落库，不再只发不收
+                v.put("status", j.optString("status", "在线"));
+                v.put("city", j.optString("city", ""));
                 db.put("peers", v);
                 try { YecCrypto.resyncPeer("msg", pid, j.optString("ep", "")); } catch (Throwable ignored) {}
                 if (j.optInt("reply", 0) == 1 && !bt) YuelTransport.get().sendHello(false, ip);
@@ -593,6 +596,11 @@ public final class YuelRepo {
         ContentValues v = new ContentValues();
         v.put("id", id); v.put("name", name.isEmpty() ? id : name);
         v.put("ip", ip); v.put("last_seen", System.currentTimeMillis());
+        // 保留已学到的状态/城市，避免 IP 自愈把它们清掉
+        android.database.Cursor s0 = db.raw("SELECT COALESCE(status,''),COALESCE(city,'') FROM peers WHERE id=?", new String[]{id});
+        String st = "", ct = "";
+        try { if (s0.moveToFirst()) { st = s0.getString(0); ct = s0.getString(1); } } finally { s0.close(); }
+        v.put("status", st); v.put("city", ct);
         db.put("peers", v);
         YuelBus.get().post("peer");
     }

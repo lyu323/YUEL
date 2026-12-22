@@ -144,9 +144,12 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         YuelRepo r = YuelRepo.get(this);
         YuelModels.Conv cv = r.conv(convId);
         String pid = cv == null ? "" : (cv.peerId == null ? "" : cv.peerId);
-        boolean found = false;
-        for (YuelModels.Peer p : r.db().peers()) if (p.id.equals(pid)) found = true;
-        state.setText(found ? "在线 · 局域网可达" : cv != null && cv.kind == 2 ? "频道广播中" : "等待对方上线");
+        YuelModels.Peer hit = null;
+        for (YuelModels.Peer p : r.activePeers()) if (p.id.equals(pid)) { hit = p; break; }
+        state.setText(hit != null
+                ? "在线 · " + (hit.status == null || hit.status.isEmpty() ? "局域网可达" : hit.status)
+                        + (hit.city == null || hit.city.isEmpty() ? "" : " · " + hit.city)
+                : cv != null && cv.kind == 2 ? "频道广播中" : "等待对方上线");
         state.setTextColor(found ? 0xFF07C160 : UiKit.sub());
     }
 

@@ -14,7 +14,7 @@ import java.util.UUID;
 public final class YuelDb extends SQLiteOpenHelper {
     private static final String PURSE_SQL = "CREATE TABLE purses(tid TEXT PRIMARY KEY, direction TEXT, amt REAL, note TEXT, gift INTEGER, peer TEXT, conv TEXT, mid TEXT, ts INTEGER, expire INTEGER, state TEXT, claim_ts INTEGER)";
     public static final String NAME = "yuel.db";
-    public static final int VER = 10;
+    public static final int VER = 11;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -30,7 +30,7 @@ public final class YuelDb extends SQLiteOpenHelper {
         d.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, conv_id TEXT, from_id TEXT, from_name TEXT, body TEXT, ts INTEGER, mine INTEGER, type INTEGER, delivered INTEGER DEFAULT 0, packet TEXT, attempts INTEGER DEFAULT 0, last_attempt INTEGER DEFAULT 0, local INTEGER DEFAULT 0)");
         d.execSQL("CREATE TABLE moments(id TEXT PRIMARY KEY, author TEXT, text TEXT, image INTEGER, likes INTEGER, ts INTEGER)");
         d.execSQL("CREATE TABLE wallet(id TEXT PRIMARY KEY, title TEXT, amount REAL, ts INTEGER, note TEXT)");
-        d.execSQL("CREATE TABLE peers(id TEXT PRIMARY KEY, name TEXT, ip TEXT, last_seen INTEGER)");
+        d.execSQL("CREATE TABLE peers(id TEXT PRIMARY KEY, name TEXT, ip TEXT, last_seen INTEGER, status TEXT DEFAULT '', city TEXT DEFAULT '')");
         d.execSQL("CREATE TABLE settings(k TEXT PRIMARY KEY, v TEXT)");
         d.execSQL("CREATE TABLE favorites(id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, title TEXT, content TEXT, ts INTEGER)");
         d.execSQL("CREATE TABLE cards(id TEXT PRIMARY KEY, title TEXT, no TEXT, note TEXT, ts INTEGER)");
@@ -75,6 +75,14 @@ public final class YuelDb extends SQLiteOpenHelper {
         }
         if (a < 7) {
             d.execSQL("CREATE TABLE IF NOT EXISTS " + PURSE_SQL.substring("CREATE TABLE ".length()));
+        }
+        if (a < 11) {
+            // 3.7.0：HELLO 里的在线状态/城市此前发了也不落库（状态甚至只发 status 不收），
+            // 对端永远看不到。补两列承载真实对端资料。
+            try { d.execSQL("ALTER TABLE peers ADD COLUMN status TEXT DEFAULT ''"); }
+            catch (Exception ignored) {}
+            try { d.execSQL("ALTER TABLE peers ADD COLUMN city TEXT DEFAULT ''"); }
+            catch (Exception ignored) {}
         }
         if (a < 10) {
             // 3.5.0：长期累积的过时对端（重装/切账号/IP 变更后旧 id 不再上报）会让
@@ -503,7 +511,7 @@ public final class YuelDb extends SQLiteOpenHelper {
     public synchronized List<YuelModels.Peer> activePeers() {
         List<YuelModels.Peer> out = new ArrayList<>();
         java.util.HashSet<String> seen = new java.util.HashSet<>();
-        Cursor c = raw("SELECT id,name,ip,last_seen FROM peers WHERE last_seen>=? ORDER BY last_seen DESC",
+        Cursor c = raw("SELECT id,name,ip,last_seen,COALESCE(status,''),COALESCE(city,'') FROM peers WHERE last_seen>=? ORDER BY last_seen DESC",
                 new String[]{String.valueOf(System.currentTimeMillis() - PEER_WINDOW_MS)});
         try {
             while (c.moveToNext()) {
@@ -511,6 +519,7 @@ public final class YuelDb extends SQLiteOpenHelper {
                 if (name != null && !seen.add(name)) continue; // 同名去重（旧账号 id 已被更新的心跳顶掉）
                 YuelModels.Peer p = new YuelModels.Peer();
                 p.id=c.getString(0); p.name=name; p.ip=c.getString(2); p.lastSeen=c.getLong(3);
+                p.status=c.getString(4); p.city=c.getString(5);
                 out.add(p);
             }
         } finally { c.close(); }
@@ -530,11 +539,12 @@ public final class YuelDb extends SQLiteOpenHelper {
 
     public synchronized List<YuelModels.Peer> peers() {
         List<YuelModels.Peer> out = new ArrayList<>();
-        Cursor c = raw("SELECT id,name,ip,last_seen FROM peers ORDER BY last_seen DESC", null);
+        Cursor c = raw("SELECT id,name,ip,last_seen,COALESCE(status,''),COALESCE(city,'') FROM peers ORDER BY last_seen DESC", null);
         try {
             while (c.moveToNext()) {
                 YuelModels.Peer p = new YuelModels.Peer();
                 p.id=c.getString(0); p.name=c.getString(1); p.ip=c.getString(2); p.lastSeen=c.getLong(3);
+                p.status=c.getString(4); p.city=c.getString(5);
                 out.add(p);
             }
         } finally { c.close(); }

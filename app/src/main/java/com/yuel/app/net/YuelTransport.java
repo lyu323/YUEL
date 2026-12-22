@@ -161,6 +161,7 @@ public final class YuelTransport {
             j.put("t", "hello"); j.put("id", YuelRepo.get(c).selfId());
             j.put("name", YuelRepo.get(c).selfName()); j.put("reply", reply ? 1 : 0);
             j.put("status", YuelRepo.get(c).setting("status", "在线"));
+            j.put("city", YuelRepo.get(c).setting("city", "桂平"));
             j.put("from", YuelRepo.get(c).selfId());
             j.put("ep", YecKeyVault.epoch(c));
             YecProtocol.sign(j);
@@ -285,7 +286,7 @@ public final class YuelTransport {
     public int mediaSent() { return mediaSent; }
 
     public String status() {
-        return "YuelTransport/3.6.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/3.7.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()
