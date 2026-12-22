@@ -24,12 +24,12 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:generateReleaseResources
 > Task :app:createReleaseCompatibleScreenManifests
 > Task :app:extractDeepLinksRelease
-> Task :app:mergeReleaseResources
 > Task :app:processReleaseMainManifest
+> Task :app:mergeReleaseResources
 > Task :app:processReleaseManifest
 > Task :app:desugarReleaseFileDependencies
-> Task :app:mergeReleaseArtProfile
 > Task :app:processReleaseManifestForPackage
+> Task :app:mergeReleaseArtProfile
 > Task :app:mergeReleaseShaders
 > Task :app:compileReleaseShaders NO-SOURCE
 > Task :app:generateReleaseAssets UP-TO-DATE
@@ -44,18 +44,12 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:mergeReleaseJavaResource
 > Task :app:processReleaseResources
 
-> Task :app:compileReleaseJavaWithJavac
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/core/yec/Yec.java:82: error: non-static method ready() cannot be referenced from a static context
-        n = check(fail, n, "后台初始化不阻塞主线程", YecRuntime.ready());
-                                                    ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/core/yec/YecStabilityGuard.java:66: error: non-static variable backgroundSaved cannot be referenced from a static context
-                + " · 后台异常拦截 " + backgroundSaved + " 次 · 折叠 " + I.clips + " 次";
-                                 ^
-Note: Some input files use or override a deprecated API.
-Note: Recompile with -Xlint:deprecation for details.
-2 errors
-
 > Task :app:compileReleaseJavaWithJavac FAILED
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/data/YuelDb.java:281: error: illegal escape character
+        String[] seg = body.split("\|", 4);
+                                    ^
+1 error
+
 > Task :app:mergeExtDexRelease
 
 FAILURE: Build failed with an exception.
@@ -252,7 +246,7 @@ Caused by: org.gradle.api.internal.tasks.compile.CompilationFailedException: Com
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
 
 
-BUILD FAILED in 24s
+BUILD FAILED in 26s
 26 actionable tasks: 26 executed
 == 依赖下载抖动，20s 后重试 ==
 To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
@@ -280,15 +274,10 @@ Warning: SDK processing. This version only understands SDK XML versions up to 3 
 > Task :app:processReleaseResources UP-TO-DATE
 
 > Task :app:compileReleaseJavaWithJavac FAILED
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/core/yec/Yec.java:82: error: non-static method ready() cannot be referenced from a static context
-        n = check(fail, n, "后台初始化不阻塞主线程", YecRuntime.ready());
-                                                    ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/core/yec/YecStabilityGuard.java:66: error: non-static variable backgroundSaved cannot be referenced from a static context
-                + " · 后台异常拦截 " + backgroundSaved + " 次 · 折叠 " + I.clips + " 次";
-                                 ^
-Note: Some input files use or override a deprecated API.
-Note: Recompile with -Xlint:deprecation for details.
-2 errors
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/data/YuelDb.java:281: error: illegal escape character
+        String[] seg = body.split("\|", 4);
+                                    ^
+1 error
 
 FAILURE: Build failed with an exception.
 
@@ -484,6 +473,6 @@ Caused by: org.gradle.api.internal.tasks.compile.CompilationFailedException: Com
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
 
 
-BUILD FAILED in 8s
+BUILD FAILED in 9s
 14 actionable tasks: 1 executed, 13 up-to-date
 ===== selfcheck.log =====
