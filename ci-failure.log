@@ -24,11 +24,10 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:generateReleaseResources
 > Task :app:createReleaseCompatibleScreenManifests
 > Task :app:extractDeepLinksRelease
-> Task :app:mergeReleaseResources
 > Task :app:processReleaseMainManifest
+> Task :app:mergeReleaseResources
 > Task :app:processReleaseManifest
 > Task :app:desugarReleaseFileDependencies
-> Task :app:processReleaseManifestForPackage
 > Task :app:mergeReleaseArtProfile
 > Task :app:mergeReleaseShaders
 > Task :app:compileReleaseShaders NO-SOURCE
@@ -37,25 +36,34 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:compressReleaseAssets
 > Task :app:processReleaseJavaRes NO-SOURCE
 > Task :app:collectReleaseDependencies
+> Task :app:processReleaseManifestForPackage
 > Task :app:sdkReleaseDependencyData
 > Task :app:validateSigningRelease
 > Task :app:writeReleaseAppMetadata
 > Task :app:writeReleaseSigningConfigVersions
 > Task :app:mergeReleaseJavaResource
 > Task :app:processReleaseResources
-> Task :app:mergeExtDexRelease
 
 > Task :app:compileReleaseJavaWithJavac
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:153: error: cannot find symbol
-        state.setTextColor(found ? 0xFF07C160 : UiKit.sub());
-                           ^
-  symbol:   variable found
-  location: class ChatActivity
-Note: Some input files use or override a deprecated API.
-Note: Recompile with -Xlint:deprecation for details.
-1 error
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/net/YuelTransport.java:136: error: incompatible types: long cannot be converted to String
+    private volatile String callSigState = "未启动", callSigOk = 0L, callSigFail = 0L;
+                                                              ^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/net/YuelTransport.java:136: error: incompatible types: long cannot be converted to String
+    private volatile String callSigState = "未启动", callSigOk = 0L, callSigFail = 0L;
+                                                                                ^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/net/YuelTransport.java:157: error: bad operand type String for unary operator '++'
+                        sent++; bytesSent += packet.length(); callSigOk++;
+                                                                       ^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/net/YuelTransport.java:158: error: bad operand type String for unary operator '++'
+                    } catch (Throwable ignored) { callSigFail++; }
+                                                             ^
+
+> Task :app:mergeExtDexRelease
 
 > Task :app:compileReleaseJavaWithJavac FAILED
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+4 errors
 
 FAILURE: Build failed with an exception.
 
@@ -279,14 +287,21 @@ Warning: SDK processing. This version only understands SDK XML versions up to 3 
 > Task :app:processReleaseResources UP-TO-DATE
 
 > Task :app:compileReleaseJavaWithJavac
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:153: error: cannot find symbol
-        state.setTextColor(found ? 0xFF07C160 : UiKit.sub());
-                           ^
-  symbol:   variable found
-  location: class ChatActivity
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/net/YuelTransport.java:136: error: incompatible types: long cannot be converted to String
+    private volatile String callSigState = "未启动", callSigOk = 0L, callSigFail = 0L;
+                                                              ^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/net/YuelTransport.java:136: error: incompatible types: long cannot be converted to String
+    private volatile String callSigState = "未启动", callSigOk = 0L, callSigFail = 0L;
+                                                                                ^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/net/YuelTransport.java:157: error: bad operand type String for unary operator '++'
+                        sent++; bytesSent += packet.length(); callSigOk++;
+                                                                       ^
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/net/YuelTransport.java:158: error: bad operand type String for unary operator '++'
+                    } catch (Throwable ignored) { callSigFail++; }
+                                                             ^
 Note: Some input files use or override a deprecated API.
 Note: Recompile with -Xlint:deprecation for details.
-1 error
+4 errors
 
 > Task :app:compileReleaseJavaWithJavac FAILED
 
