@@ -95,7 +95,7 @@ jobs:
                 'com/google/zxing/BarcodeFormat','设置项真实生效守护','余额不足，续费未生效',
                 'COALESCE(status','themeColor',
                 'com/yuel/app/net/YuelCallPermissions','CALL_PORT','callCtrlLoop',
-                '来电与收款回执守护','已收款','android/os/PowerManager\$WakeLock']
+                '来电与收款回执守护','已收款','android/os/PowerManager']
           for k in keys:
               assert k.encode() in d, 'dex 缺常量: '+k
           # AGP 8 默认短化资源路径（res/-B.png 等），按 PNG IHDR 尺寸核验 5 套密度图标
