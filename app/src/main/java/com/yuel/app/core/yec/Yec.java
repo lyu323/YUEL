@@ -113,6 +113,19 @@ public final class Yec {
         n = check(fail, n, "局域网通话引擎契约", com.yuel.app.net.YuelCall.selfTest());
         n = check(fail, n, "领取与退还闭环契约",
                 com.yuel.app.data.YuelRepo.get(c).status().contains("单据"));
+        // 3.1.0：全链路加密覆盖（msg 域 / voip 帧 / 控制包 MAC）与纪元隔离窗口
+        n = check(fail, n, "voip 帧加密与 MAC 契约", YecCipher.frameKat() && YecProtocol.selfTest());
+        String ep = YecKeyVault.epoch(c);
+        n = check(fail, n, "安装纪元与派生密钥契约", ep != null && ep.length() == 16
+                && YecKeyVault.voipKey().length == YecCipher.KEY_LEN
+                && YecKeyVault.macKey().length == YecCipher.KEY_LEN);
+        String tok = YecCrypto.sealLan(c, "msg", "yuel-epoch-kat-a", "broadcast", "epoch-kat");
+        String ea = YecCrypto.openLanEpoch(c, "msg", "broadcast", "yuel-epoch-kat-a", "epA", tok);
+        String eb = YecCrypto.openLanEpoch(c, "msg", "broadcast", "yuel-epoch-kat-a", "epB", tok);
+        n = check(fail, n, "纪元隔离窗口解封契约", "epoch-kat".equals(ea) && "epoch-kat".equals(eb));
+        YecCrypto.resyncPeer("msg", "yuel-epoch-kat-a", "epA");
+        n = check(fail, n, "加密覆盖状态契约", YecCrypto.coverage().contains("媒体帧")
+                && com.yuel.app.data.YuelRepo.get(c).status().contains("加密覆盖"));
         return new Result(n - fail.size(), n, fail);
     }
 

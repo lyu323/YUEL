@@ -18,6 +18,7 @@ public final class YuelIcons {
             case "文件": return R.drawable.ic_feat_cards;
             case "会员中心": return R.drawable.ic_feat_favorite;
             case "个性装扮": return R.drawable.ic_feat_settings;
+            case "账号安全中心": return R.drawable.ic_set_shield;
             default: return 0;
         }
     }

@@ -79,7 +79,7 @@ public final class SettingsActivity extends AppCompatActivity {
         profile.addView(prow); list.addView(profile);
 
         LinearLayout card = card();
-        add(card, "账号安全", R.drawable.ic_set_shield, new View.OnClickListener() {
+        add(card, "账号安全中心", R.drawable.ic_set_shield, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivity(new Intent(SettingsActivity.this, SecurityActivity.class));
             }
@@ -97,7 +97,7 @@ public final class SettingsActivity extends AppCompatActivity {
         storageRow(card);
         add(card, "关于YUEL", R.drawable.ic_set_info, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                toast("YUEL 2.9.0 · 双链路 / 透明图标 / 扫码与钱包系统");
+                toast("YUEL 3.1.0 · 领取式红包 / 全链路加密 / 实时通话与共享屏幕");
             }
         }, false);
         list.addView(card);

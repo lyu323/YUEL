@@ -4,6 +4,8 @@ import android.content.ContentValues;
 import android.content.Context;
 
 import com.yuel.app.core.yec.YecCrypto;
+import com.yuel.app.core.yec.YecKeyVault;
+import com.yuel.app.core.yec.YecProtocol;
 import com.yuel.app.core.yec.YecStabilityGuard;
 import com.yuel.app.net.YuelRouter;
 import com.yuel.app.net.YuelTransport;
@@ -136,6 +138,7 @@ public final class YuelRepo {
             YuelModels.Conv cv = conv(convId);
             j.put("ckind", cv == null ? 0 : cv.kind);
             j.put("cname", cv == null ? selfName() : cv.name);
+            j.put("ep", YecKeyVault.epoch(c));
             // 全通道发送：UDP 广播 + 所有已知对端单播 + 蓝牙链路；不再只打一个可能过期的 IP
             String packet = j.toString();
             db.savePacket(mid, packet);
@@ -195,6 +198,7 @@ public final class YuelRepo {
             YuelModels.Conv cv = conv(convId);
             j.put("ckind", cv == null ? 0 : cv.kind);
             j.put("cname", cv == null ? selfName() : cv.name);
+            j.put("ep", YecKeyVault.epoch(c));
             db.savePacket(mid, j.toString());
             YuelTransport.get().send(j.toString());
         } catch (Exception e) { return false; }
@@ -280,6 +284,43 @@ public final class YuelRepo {
         YuelBus.get().post("wallet"); YuelBus.get().post("message");
         return true;
     }
+    /** 3.1.0 收到 resync 后重封装：用当前纪元/新序号重新 seal 同一条消息并替换待补发密文，
+     *  同时立即补发 + 宣告上线，彻底解开"旧密文永远解不开→永远不回 ack"的死锁。 */
+    public synchronized void resendPacket(String pid, String peerEp) {
+        if (pid == null || pid.isEmpty()) return;
+        android.database.Cursor cu = db.raw(
+                "SELECT conv_id,body,type,delivered FROM messages WHERE id=? AND mine=1", new String[]{pid});
+        String cid = "", body = ""; int type = 0, delivered = 1;
+        try {
+            if (cu.moveToFirst()) { cid = cu.getString(0); body = cu.getString(1);
+                type = cu.getInt(2); delivered = cu.getInt(3); }
+        } finally { cu.close(); }
+        if (delivered == 1 || body.isEmpty()) return;
+        // 媒体包只重发索引串，不带本机绝对路径
+        if (type == 1 || type == 3) {
+            String[] p = body.split("\\|", 4);
+            if (p.length > 2) body = "YUELF|" + p[1] + "|" + p[2];
+        }
+        String token = YecCrypto.sealLan(c, "msg", selfId(), "broadcast", body);
+        if (token == null) return;
+        try {
+            JSONObject j = new JSONObject();
+            j.put("t", "msg"); j.put("id", "p" + YuelDb.newId());
+            j.put("from", selfId()); j.put("name", selfName());
+            j.put("conv", cid); j.put("c", token);
+            j.put("ts", System.currentTimeMillis()); j.put("type", type); j.put("pid", pid);
+            j.put("ep", YecKeyVault.epoch(c));
+            YuelModels.Conv cv = conv(cid);
+            j.put("ckind", cv == null ? 0 : cv.kind);
+            j.put("cname", cv == null ? selfName() : cv.name);
+            db.savePacket(pid, j.toString());
+            db.exec("UPDATE messages SET last_attempt=0 WHERE id=?", pid);
+            YuelTransport.get().send(j.toString());
+            YuelTransport.get().sendHello(true, null);
+            YuelBus.get().post("message");
+        } catch (Exception ignored) {}
+    }
+
     /** 24h 到期扫描：发出方自动退款、接收方标记已过期。由服务补发循环 + 页面回前台共同驱动。 */
     public synchronized int checkRefunds() {
         int n = 0;
@@ -307,6 +348,7 @@ public final class YuelRepo {
             JSONObject j = new JSONObject();
             j.put("t", "purse"); j.put("id", mid); j.put("from", selfId());
             j.put("action", action); j.put("tid", tid); j.put("amt", amt);
+            YecProtocol.sign(j);
             String packet = j.toString();
             db.savePacket(mid, packet);
             YuelTransport.get().send(packet);
@@ -403,9 +445,17 @@ public final class YuelRepo {
             String t = j.optString("t", "");
             String from = j.optString("from", "");
             if (from.equals(selfId())) return; // 忽略本机回环
+            // 3.1.0 控制包统一 HMAC 防篡改准入；msg 域本体已由 AES-256-GCM 保护，不重复签名
+            if (("hello".equals(t) || "ack".equals(t) || "purse".equals(t)
+                    || "call".equals(t) || "resync".equals(t)) && !YecProtocol.accept(j)) return;
             // 任意包都刷新对端 IP：WiFi 重连/换 IP 后无需等 HELLO 即可自愈
             if (!from.isEmpty() && ip != null && !ip.isEmpty() && !ip.startsWith("bt:"))
                 refreshPeerIp(from, j.optString("name", ""), ip);
+            if ("resync".equals(t)) {
+                if (j.optString("to", "").equals(selfId()))
+                    resendPacket(j.optString("pid", ""), j.optString("ep", ""));
+                return;
+            }
             if ("purse".equals(t)) { onPurseControl(j, ip); return; }
             if ("call".equals(t)) { com.yuel.app.net.YuelCall.get().onSignal(j, ip); return; }
             if ("hello".equals(t)) {
@@ -428,6 +478,7 @@ public final class YuelRepo {
                 v.put("id", pid); v.put("name", j.optString("name", "YUEL 用户"));
                 v.put("ip", effIp); v.put("last_seen", System.currentTimeMillis());
                 db.put("peers", v);
+                try { YecCrypto.resyncPeer("msg", pid, j.optString("ep", "")); } catch (Throwable ignored) {}
                 if (j.optInt("reply", 0) == 1 && !bt) YuelTransport.get().sendHello(false, ip);
                 // 2.9.0：任意 HELLO 都视为"对端上线"信号，定向 + 全通道立即补发，
                 // 覆盖对方离线 / 后台被杀 / 滑掉后台后再上线仍收不到消息的场景
@@ -436,12 +487,16 @@ public final class YuelRepo {
                 return;
             }
             if ("msg".equals(t)) {
-                String plain = YecCrypto.openLan(c, "msg", "broadcast", from, j.optString("c", ""));
+                String ep = j.optString("ep", "");
+                String plain = YecCrypto.openLanEpoch(c, "msg", "broadcast", from, ep, j.optString("c", ""));
                 String pid = j.optString("pid", "");
                 if (plain == null) {
                     // 幂等重发命中重复窗口：只补 ack，不再插入消息
                     if (YecCrypto.lastLanOpen() == YecCrypto.OPEN_DUP && !pid.isEmpty())
                         YuelTransport.get().sendAck(from, pid, ip);
+                    else if (!pid.isEmpty())
+                        // 解密/窗口失败：主动要求发送方用新纪元重新封装，打破"一直发送中"死锁
+                        YuelTransport.get().sendResync(from, pid, ep, ip);
                     return;
                 }
                 String cid = j.optString("conv", "");
@@ -566,7 +621,8 @@ public final class YuelRepo {
                 + db.purseCount(YuelDb.P_CLAIMED) + " / 已退还 " + db.purseCount(YuelDb.P_REFUNDED)
                 + "） · 账本 " + walletCount() + " 笔 · 余额 ¥"
                 + String.format(java.util.Locale.CHINA, "%.2f", balance())
-                + " · 通话 " + com.yuel.app.net.YuelCall.get().status();
+                + " · 通话 " + com.yuel.app.net.YuelCall.get().status()
+                + " · 加密覆盖 " + YecCrypto.coverage();
     }
 
     // ---------- 联系人 ----------

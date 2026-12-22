@@ -19,6 +19,7 @@ import javax.crypto.spec.GCMParameterSpec;
 public final class YecKeyVault {
     private static final String ALIAS = "yuel_yec_master", PREF = "yuel_yec_vault";
     private static final String K_WRAPPED = "wrapped", K_NONCE = "nonce", K_SALT = "salt", K_RAW = "raw";
+    private static final String K_EPOCH = "epoch";
     private static volatile byte[] cached = null;
     private static volatile String mode = "未初始化";
 
@@ -96,6 +97,28 @@ public final class YecKeyVault {
         }
     }
 
+    /** 3.1.0 安装纪元：重装 / 清数据后必变，用于隔离防重放窗口，杜绝序号回退造成的永久拒收死锁。 */
+    public static synchronized String epoch(Context c) {
+        SharedPreferences p = prefs(c);
+        String e = p.getString(K_EPOCH, "");
+        if (e.isEmpty()) {
+            byte[] r = new byte[8]; new SecureRandom().nextBytes(r);
+            e = YecCipher.hex(r);
+            p.edit().putString(K_EPOCH, e).apply();
+        }
+        return e;
+    }
+    /** 实时通话媒体帧专用会话密钥（由局域网协议密钥 HKDF 派生，双方一致） */
+    public static byte[] voipKey() {
+        return YecCipher.hkdf(lanKey(), "yuel-voip-salt-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "yuel-voip-aes256gcm-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8), YecCipher.KEY_LEN);
+    }
+    /** 控制包/信令防篡改 MAC 密钥 */
+    public static byte[] macKey() {
+        return YecCipher.hkdf(lanKey(), "yuel-mac-salt-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "yuel-mac-hmacsha256-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8), YecCipher.KEY_LEN);
+    }
+
     /** 局域网协议级共享会话密钥：所有 YUEL 安装一致，仅用于跨设备 msg 域封装。
      *  设备本地 contentKey 仍由 AndroidKeyStore 保管，用于本地封装与自检，二者职责分离。 */
     public static byte[] lanKey() {
@@ -108,6 +131,7 @@ public final class YecKeyVault {
     public static String mode(Context c) { contentKey(c); return mode; }
     public static String status(Context c) {
         return "YecKeyVault · 主密钥 " + mode(c) + " · 身份 " + identity(c)
-                + " · 局域网共享密钥 " + (lanKey().length == YecCipher.KEY_LEN ? "就绪" : "异常");
+                + " · 局域网共享密钥 " + (lanKey().length == YecCipher.KEY_LEN ? "就绪" : "异常")
+                + " · 安装纪元 " + epoch(c) + " · 通话密钥 " + (voipKey().length == 32 ? "就绪" : "异常");
     }
 }

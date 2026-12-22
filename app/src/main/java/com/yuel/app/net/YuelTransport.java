@@ -3,6 +3,8 @@ package com.yuel.app.net;
 import android.content.Context;
 import android.net.wifi.WifiManager;
 
+import com.yuel.app.core.yec.YecKeyVault;
+import com.yuel.app.core.yec.YecProtocol;
 import com.yuel.app.data.YuelRepo;
 
 import org.json.JSONObject;
@@ -160,6 +162,8 @@ public final class YuelTransport {
             j.put("name", YuelRepo.get(c).selfName()); j.put("reply", reply ? 1 : 0);
             j.put("status", YuelRepo.get(c).setting("status", "在线"));
             j.put("from", YuelRepo.get(c).selfId());
+            j.put("ep", YecKeyVault.epoch(c));
+            YecProtocol.sign(j);
             if (onlyIp != null) sendTo(j.toString(), onlyIp); else send(j.toString());
         } catch (Exception ignored) {}
     }
@@ -198,10 +202,25 @@ public final class YuelTransport {
             JSONObject j = new JSONObject();
             j.put("t", "ack"); j.put("from", YuelRepo.get(c).selfId());
             j.put("to", to); j.put("id", packetId);
+            YecProtocol.sign(j);
             if (ip != null && ip.startsWith("bt:")) YuelBt.get().sendToMac(ip.substring(3), j.toString());
             else if (ip != null) sendTo(j.toString(), ip); else send(j.toString());
             acksSent++;
         } catch (Exception ignored) {}
+    }
+
+    /** 3.1.0 解密失败重同步：对端告知本包无法解封（纪元/序号不匹配），
+     *  发送方据此重新封装该条消息而不是永远补发同一份解不开的旧密文。 */
+    public void sendResync(String to, String pid, String ep, String ip) {
+        if (!running || c == null) return;
+        try {
+            JSONObject j = new JSONObject();
+            j.put("t", "resync"); j.put("from", YuelRepo.get(c).selfId());
+            j.put("to", to); j.put("pid", pid); j.put("ep", ep);
+            YecProtocol.sign(j);
+            if (ip != null && ip.startsWith("bt:")) YuelBt.get().sendToMac(ip.substring(3), j.toString());
+            else if (ip != null) sendTo(j.toString(), ip); else send(j.toString());
+        } catch (Throwable ignored) {}
     }
 
     /** 真实 TCP 文件发送：InputStream + 文件名 → 已发现的局域网对端 */
@@ -258,7 +277,7 @@ public final class YuelTransport {
     public int mediaSent() { return mediaSent; }
 
     public String status() {
-        return "YuelTransport/3.0.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/3.1.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()

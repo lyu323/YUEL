@@ -20,6 +20,10 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 
+import com.yuel.app.core.yec.YecCipher;
+import com.yuel.app.core.yec.YecCrypto;
+import com.yuel.app.core.yec.YecKeyVault;
+import com.yuel.app.core.yec.YecProtocol;
 import com.yuel.app.data.YuelDb;
 import com.yuel.app.data.YuelRepo;
 import com.yuel.app.ui.CallActivity;
@@ -53,6 +57,7 @@ public final class YuelCall {
     private volatile String state = "idle";
     private volatile boolean incoming = false, active = false, muted = false;
     private volatile long startTs = 0, framesIn = 0, framesOut = 0, bytesIn = 0, bytesOut = 0;
+    private volatile long frameSeq = 1;
     private volatile boolean mediaRunning = false;
     private DatagramSocket sock;
     private AudioRecord recorder; private AudioTrack track;
@@ -98,6 +103,7 @@ public final class YuelCall {
             j.put("t", "call"); j.put("action", action); j.put("id", callId);
             j.put("from", YuelRepo.get(c).selfId()); j.put("to", peerId);
             j.put("name", YuelRepo.get(c).selfName()); j.put("kind", kind);
+            YecProtocol.sign(j);
             YuelTransport.get().send(j.toString());
         } catch (Throwable ignored) {}
     }
@@ -255,8 +261,12 @@ public final class YuelCall {
                             int len = p.getLength();
                             if (len < 2) continue;
                             bytesIn += len;
-                            byte[] payload = new byte[len - 1];
-                            System.arraycopy(p.getData(), 1, payload, 0, len - 1);
+                            byte[] framed = new byte[len - 1];
+                            System.arraycopy(p.getData(), 1, framed, 0, len - 1);
+                            byte[] payload = YecCipher.openFrame(YecKeyVault.voipKey(),
+                                    "broadcast", "yuel-lan", framed);
+                            if (payload == null) { YecCrypto.frameRejected(); continue; }
+                            YecCrypto.frameOpened();
                             if (p.getData()[0] == 0) {
                                 if (track != null) track.write(payload, 0, payload.length);
                             } else {
@@ -281,7 +291,12 @@ public final class YuelCall {
     private void sendDatagram(byte tag, byte[] data, int len) {
         if (!mediaRunning || sock == null || peerIp.isEmpty()) return;
         try {
-            byte[] b = new byte[len + 1]; b[0] = tag; System.arraycopy(data, 0, b, 1, len);
+            byte[] framed = YecCipher.sealFrame(YecKeyVault.voipKey(), frameSeq++,
+                    "yuel-lan", "broadcast", java.util.Arrays.copyOf(data, len));
+            if (framed == null) { YecCrypto.frameRejected(); return; }
+            YecCrypto.frameSealed();
+            byte[] b = new byte[framed.length + 1]; b[0] = tag;
+            System.arraycopy(framed, 0, b, 1, framed.length);
             DatagramPacket p = new DatagramPacket(b, b.length,
                     InetAddress.getByName(peerIp), MEDIA_PORT);
             sock.send(p); bytesOut += b.length;
@@ -415,7 +430,8 @@ public final class YuelCall {
     }
     public String status() {
         return state + (active ? " · " + (elapsedMs() / 1000) + "s" : "")
-                + " · 帧 " + framesOut + "/" + framesIn + " · 媒体 " + bytesOut + "/" + bytesIn + "B";
+                + " · 帧 " + framesOut + "/" + framesIn + " · 媒体 " + bytesOut + "/" + bytesIn + "B"
+                + " · YEC 帧加密 " + YecCrypto.framesSealed() + "/" + YecCrypto.framesOpened();
     }
     /** 供 YEC 自检：端口/类型/状态机常量闭合，不触碰真实媒体设备 */
     public static boolean selfTest() {

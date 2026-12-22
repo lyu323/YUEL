@@ -114,9 +114,13 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         YuelRepo.get(this).clearBadge(convId); // 已读即清红标，并广播刷新会话列表
         try { com.yuel.app.net.YuelService.ensure(this); } catch (Throwable ignored) {}
         try { YuelRepo.get(this).wakeLink(); } catch (Throwable ignored) {}
+        tickHandler.post(tick);
         updateState();
     }
-    @Override protected void onPause() { YuelRepo.setActiveConv(""); super.onPause(); }
+    @Override protected void onPause() {
+        tickHandler.removeCallbacks(tick);
+        YuelRepo.setActiveConv(""); super.onPause();
+    }
     @Override protected void onDestroy() { YuelRepo.setActiveConv(""); YuelBus.get().unregister(this); super.onDestroy(); }
     @Override public void onDataChanged(String reason) { render(); }
 
@@ -131,6 +135,11 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         state.setText(found ? "在线 · 局域网可达" : cv != null && cv.kind == 2 ? "频道广播中" : "等待对方上线");
         state.setTextColor(found ? 0xFF07C160 : UiKit.sub());
     }
+
+    private final android.os.Handler tickHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override public void run() { render(); tickHandler.postDelayed(this, 3000L); }
+    };
 
     protected void render() {
         if (msgList == null) return;
@@ -159,7 +168,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                 msgList.addView(sep);
             }
             prev = m.ts;
-            LinearLayout row = UiKit.bubble(this, m.mine == 1, m.type, m.body, 1, m.delivered == 1);
+            LinearLayout row = UiKit.bubble(this, m.mine == 1, m.type, m.body, 1,
+                    m.delivered == 1, m.id, m.ts);
             row.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
                     new androidx.appcompat.app.AlertDialog.Builder(ChatActivity.this)

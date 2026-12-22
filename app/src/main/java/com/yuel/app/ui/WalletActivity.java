@@ -104,7 +104,7 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
         root.addView(strip);
         root.addView(UiKit.gap(this, 14));
 
-        // 四宫格快捷操作
+        // 五宫格快捷操作（3.1.0：充值回到主页，不再藏在全部账单里）
         LinearLayout quick = cardBox();
         LinearLayout qrow = new LinearLayout(this); qrow.setOrientation(LinearLayout.HORIZONTAL);
         qrow.addView(quickItem("收付款", R.drawable.ic_attach_transfer, new View.OnClickListener() {
@@ -117,6 +117,10 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
         qrow.addView(vDivider());
         qrow.addView(quickItem("红包", R.drawable.ic_attach_hongbao, new View.OnClickListener() {
             @Override public void onClick(View v) { moneyDialog("发红包", "红包 · "); }
+        }));
+        qrow.addView(vDivider());
+        qrow.addView(quickItem("充值", R.drawable.ic_attach_transfer, new View.OnClickListener() {
+            @Override public void onClick(View v) { recharge(); }
         }));
         qrow.addView(vDivider());
         qrow.addView(quickItem("银行卡", R.drawable.ic_attach_file, new View.OnClickListener() {

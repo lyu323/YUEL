@@ -120,6 +120,66 @@ public final class YecCipher {
         return s.toString();
     }
 
+    /** 3.1.0 逐帧 AES-256-GCM：voip 域 AAD + 序号 + 随机 nonce，输出 [8 seq][12 nonce][ct+tag]。
+     *  用于局域网语音/视频/共享屏幕的真实媒体帧加密，不改变上层帧类型标记。 */
+    public static byte[] sealFrame(byte[] key, long seq, String from, String to, byte[] plain) {
+        if (key == null || key.length != KEY_LEN || plain == null) return null;
+        try {
+            byte[] nonce = new byte[NONCE_LEN]; RND.nextBytes(nonce);
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_BITS, nonce));
+            c.updateAAD(aad("voip", from, to, seq, nonce));
+            byte[] ct = c.doFinal(plain);
+            ByteBuffer b = ByteBuffer.allocate(8 + NONCE_LEN + ct.length);
+            b.putLong(seq); b.put(nonce); b.put(ct);
+            return b.array();
+        } catch (Exception e) { return null; }
+    }
+    private static volatile long LAST_FRAME_SEQ = -1;
+    public static long lastFrameSeq() { return LAST_FRAME_SEQ; }
+    public static byte[] openFrame(byte[] key, String from, String to, byte[] framed) {
+        LAST_FRAME_SEQ = -1;
+        if (key == null || framed == null || framed.length < 8 + NONCE_LEN + 16) return null;
+        try {
+            ByteBuffer b = ByteBuffer.wrap(framed);
+            long seq = b.getLong();
+            byte[] nonce = new byte[NONCE_LEN]; b.get(nonce);
+            byte[] ct = new byte[b.remaining()]; b.get(ct);
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_BITS, nonce));
+            c.updateAAD(aad("voip", from, to, seq, nonce));
+            byte[] pt = c.doFinal(ct);
+            LAST_FRAME_SEQ = seq;
+            return pt;
+        } catch (Exception e) { return null; }
+    }
+    /** HMAC-SHA256 防篡改：控制包 / 通话信令 / ack 的签名与校验 */
+    public static String mac(byte[] key, String text) {
+        try {
+            Mac m = Mac.getInstance("HmacSHA256");
+            m.init(new SecretKeySpec(key, "HmacSHA256"));
+            return hex(m.doFinal((text == null ? "" : text).getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) { return ""; }
+    }
+    public static boolean verifyMac(byte[] key, String text, String sig) {
+        if (sig == null || sig.isEmpty()) return false;
+        String want = mac(key, text);
+        return !want.isEmpty() && want.equals(sig);
+    }
+    /** 供 YEC 自检：帧往返、篡改 fail-closed、MAC 校验，不触碰真实媒体设备 */
+    public static boolean frameKat() {
+        byte[] k = hkdf("frame-kat-ikm".getBytes(StandardCharsets.UTF_8),
+                "frame-kat-salt".getBytes(StandardCharsets.UTF_8), "voip".getBytes(StandardCharsets.UTF_8), KEY_LEN);
+        byte[] f = sealFrame(k, 42L, "a", "b", "PCM-FRAME".getBytes(StandardCharsets.UTF_8));
+        byte[] back = openFrame(k, "b", "a", f);
+        boolean ok = back != null && "PCM-FRAME".equals(new String(back, StandardCharsets.UTF_8))
+                && lastFrameSeq() == 42L;
+        if (f != null) { byte[] bad = f.clone(); bad[bad.length - 1] ^= 1; ok = ok && openFrame(k, "b", "a", bad) == null; }
+        String sig = mac(k, "t=call&action=invite");
+        return ok && verifyMac(k, "t=call&action=invite", sig)
+                && !verifyMac(k, "t=call&action=end", sig) && !verifyMac(k, "t=call&action=invite", "");
+    }
+
     public static byte[] sha256(byte[] b) {
         try { return MessageDigest.getInstance("SHA-256").digest(b); }
         catch (Exception e) { return new byte[0]; }

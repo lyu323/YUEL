@@ -195,6 +195,11 @@ public final class UiKit {
         return bubble(c, mine, type, s, variant, false);
     }
     public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant, boolean delivered) {
+        return bubble(c, mine, type, s, variant, delivered, "", 0L);
+    }
+    /** 3.1.0 带消息 id 与时间：未送达超过 10 秒显示真实状态并提供「重封装 + 补发」入口，不再干等 */
+    public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant,
+                                      boolean delivered, final String mid, long ts) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(mine ? Gravity.END : Gravity.START);
         row.setPadding(0, dp(c, 5), 0, dp(c, 5));
@@ -251,7 +256,21 @@ public final class UiKit {
             holder.addView(textBubble(c, mine, s == null ? "" : s));
         }
         if (mine) {
-            TextView flag = text(c, delivered ? "已送达" : "发送中", 10, sub(), false);
+            final boolean stale = !delivered && ts > 0 && System.currentTimeMillis() - ts > 10000L;
+            TextView flag = text(c, delivered ? "已送达" : (stale ? "未送达 · 点按重试" : "发送中"),
+                    10, stale ? 0xFFFF7A45 : sub(), false);
+            if (stale) flag.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try {
+                        com.yuel.app.data.YuelRepo r = com.yuel.app.data.YuelRepo.get(c);
+                        r.wakeLink();
+                        if (mid != null && !mid.isEmpty()) r.resendPacket(mid, "");
+                        r.retryUndelivered();
+                        android.widget.Toast.makeText(c, "已重新封装并补发，等待对端确认",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    } catch (Throwable ignored) {}
+                }
+            });
             LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-2, -2);
             fp.topMargin = dp(c, 3); fp.rightMargin = dp(c, 2);
             fp.gravity = Gravity.END;

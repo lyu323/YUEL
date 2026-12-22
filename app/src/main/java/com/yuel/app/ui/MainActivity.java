@@ -343,6 +343,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             case "卡包": FeatureActivity.open(this, "cards"); break;
             case "表情": FeatureActivity.open(this, "emoji"); break;
             case "钱包": startActivity(new Intent(this, WalletActivity.class)); break;
+            case "账号安全中心": startActivity(new Intent(this, SecurityActivity.class)); break;
             case "设置": startActivity(new Intent(this, SettingsActivity.class)); break;
             default: toast(n);
         }
@@ -406,7 +407,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             new Runnable() { @Override public void run() { drawProfile(r); } });
         LinearLayout menu = findViewById(R.id.drawer_menu);
         menu.removeAllViews();
-        String[] names = {"相册","收藏","文件","钱包","会员中心","个性装扮","设置"};
+        String[] names = {"相册","收藏","文件","钱包","会员中心","个性装扮","账号安全中心","设置"};
         for (int i = 0; i < names.length; i++) {
             final String n = names[i];
             // 功能 UI 图标不变：继续使用原有彩色裁剪图标
@@ -526,6 +527,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             case "收藏": FeatureActivity.open(this, "favorites"); break;
             case "会员中心": FeatureActivity.open(this, "member"); break;
             case "个性装扮": FeatureActivity.open(this, "dress"); break;
+            case "账号安全中心": startActivity(new Intent(this, SecurityActivity.class)); break;
             case "设置": startActivity(new Intent(this, SettingsActivity.class)); break;
             default: toast(n);
         }

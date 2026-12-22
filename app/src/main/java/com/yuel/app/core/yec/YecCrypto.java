@@ -10,6 +10,8 @@ import java.util.Map;
 public final class YecCrypto {
     private static volatile long sealed = 0, opened = 0, rejected = 0;
     private static volatile long lanSealed = 0, lanOpened = 0, lanRejected = 0, lanDuplicates = 0;
+    private static volatile long framesSealed = 0, framesOpened = 0, framesRejected = 0;
+    private static volatile long macOk = 0, macRejected = 0, epochResync = 0;
     private static volatile long seq = 0;
     private static final String PREF = "yuel_yec_seq", K_SEQ = "seq";
 
@@ -74,6 +76,53 @@ public final class YecCrypto {
         return YecCipher.lastOpen();
     }
 
+    /** 3.1.0 纪元隔离解封：窗口 key = domain|from|安装纪元。
+     *  对端重装/清数据后序号从 1 重来也不会被旧窗口判为"过旧"而永久拒收；
+     *  老版本不带纪元的包走 "" 缺省窗口，行为不变（向后兼容）。 */
+    public static synchronized String openLanEpoch(Context c, String domain, String from,
+                                                   String to, String epoch, String token) {
+        long s = YecCipher.openSeq(domain, YecKeyVault.lanKey(), from, to, token);
+        YecReplayWindow w = windowFor(domain + "|" + from + "|ep:" + (epoch == null ? "" : epoch));
+        int st = s < 0 ? OPEN_FAIL : w.inspect(s);
+        if (st == OPEN_OK) w.accept(s);
+        else if (st == OPEN_DUP) { lanDuplicates++; lanRejected++; }
+        else { lanRejected++; rejected++; }
+        lastLanOpen = st;
+        if (st != OPEN_OK) return null;
+        lanOpened++; opened++; YecMetrics.get().event();
+        return YecCipher.lastOpen();
+    }
+    /** HELLO 声明新纪元时清掉同一发送者的旧窗口，避免残留窗口堆积 */
+    public static synchronized void resyncPeer(String domain, String from, String epoch) {
+        String prefix = domain + "|" + from + "|ep:";
+        synchronized (WINDOWS) {
+            java.util.Iterator<Map.Entry<String, YecReplayWindow>> it = WINDOWS.entrySet().iterator();
+            while (it.hasNext()) {
+                String k = it.next().getKey();
+                if (k.startsWith(prefix) && !k.equals(prefix + (epoch == null ? "" : epoch))) it.remove();
+            }
+        }
+        epochResync++;
+    }
+    /** 逐帧加密计数：真实通话媒体帧经 YEC voip 域 AES-256-GCM 后才上网 */
+    public static synchronized void frameSealed() { framesSealed++; YecMetrics.get().event(); }
+    public static synchronized void frameOpened() { framesOpened++; YecMetrics.get().event(); }
+    public static synchronized void frameRejected() { framesRejected++; }
+    public static synchronized void macPass() { macOk++; }
+    public static synchronized void macFail() { macRejected++; rejected++; }
+    public static long framesSealed() { return framesSealed; }
+    public static long framesOpened() { return framesOpened; }
+    public static long framesRejected() { return framesRejected; }
+    public static long macOk() { return macOk; }
+    public static long macRejected() { return macRejected; }
+    public static long epochResync() { return epochResync; }
+    /** 加密覆盖率：所有跨设备业务是否都走 YEC 封装（供 YU盾 / 安全中心展示） */
+    public static String coverage() {
+        return "消息域 " + lanSealed + "/" + lanOpened + " · 媒体帧 " + framesSealed + "/" + framesOpened
+                + " · MAC " + macOk + " 通过/" + macRejected + " 拒绝"
+                + " · 纪元重同步 " + epochResync + " 次 · 防重放拒绝 " + lanRejected;
+    }
+
     /** 本地自检回环：明文→密文→明文，计数全链路真实增长（不污染运行时窗口） */
     public static String loopback(Context c, String plain) {
         long s = ++seq;
@@ -95,6 +144,7 @@ public final class YecCrypto {
     public static String status() {
         return "YecCrypto · 封装 " + sealed + " / 解封 " + opened + " / 拒绝 " + rejected
                 + " · 局域网封装 " + lanSealed + " / 解封 " + lanOpened + " / 拒绝 " + lanRejected
-                + " · 防重放窗口 " + lanWindows() + " 路 · 幂等重发 " + lanDuplicates();
+                + " · 防重放窗口 " + lanWindows() + " 路 · 幂等重发 " + lanDuplicates()
+                + "\n加密覆盖 " + coverage();
     }
 }

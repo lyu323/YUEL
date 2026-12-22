@@ -64,7 +64,7 @@ jobs:
           keys=['YEC/1.0.0','YUS/1.0.0','yec-lifecycle/1.0.0','yec-stability-v3/1.0.0',
                 'yus-boundary/1.0.0','AES/GCM/NoPadding','HmacSHA256','AndroidKeyStore',
                 'Lcom/yuel/app/core/yec/Yec;','Lcom/yuel/app/core/yus/YuShield;',
-                'YuelTransport/3.0.0','yuel.db','CREATE TABLE conversations',
+                'YuelTransport/3.1.0','yuel.db','CREATE TABLE conversations',
                 'YUEL:ADD:','YUEL:PAY:','UDP_PORT','TCP_PORT','QRCodeWriter',
                 'Lcom/yuel/app/data/YuelRepo;','Lcom/yuel/app/data/YuelDb;',
                 'Lcom/yuel/app/net/YuelTransport;','Lcom/yuel/app/ui/YuelIconSwitcher;',
@@ -77,6 +77,8 @@ jobs:
                 'Lcom/yuel/app/ui/WalletActivity;','Lcom/yuel/app/ui/ChatActivity;',
                 'Lcom/yuel/app/net/YuelCall;','Lcom/yuel/app/ui/CallActivity;',
                 'Lcom/yuel/app/ui/YuelPreview;','Lcom/yuel/app/net/YuelNotify;','Lcom/yuel/app/net/YuelProjectionService;',
+                'Lcom/yuel/app/core/yec/YecProtocol;','CREATE TABLE purses','P_PENDING',
+                'yuel-voip-aes256gcm-v1','HmacSHA256','dress_bubble','未送达 · 点按重试',
                 'CREATE TABLE purses','P_PENDING','PURSE_EXPIRE_MS','dress_bubble',
                 'dress_frame','dress_theme','dress_pendant','yuel_media',
                 'android.permission.RECORD_AUDIO','MEDIA_PORT']
@@ -113,5 +115,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f YUEL.apk
-          git diff --quiet --cached || git commit -m "YUEL 3.0.0 编译产物 [skip ci]"
+          git diff --quiet --cached || git commit -m "YUEL 3.1.0 编译产物 [skip ci]"
           git push origin main || true

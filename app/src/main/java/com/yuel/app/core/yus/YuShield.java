@@ -66,7 +66,9 @@ public final class YuShield {
                 + "\n3.0.0 红包/转账改为发出→对方领取才入账、24h 未领自动退还，claim/expire 控制包复用 ack 补发"
                 + "\n装扮拆成气泡/头像框/主题/挂件四个独立槽位，应用一类不覆盖另一类"
                 + "\n文件页/相册/聊天气泡统一真实缩略图与可放大预览，视频取首帧、文档交给系统 App"
-                + "\n新增局域网实时通话：信令 UDP、音频 PCM、摄像头 NV21→JPEG、MediaProjection 共享屏幕", safe);
+                + "\n新增局域网实时通话：信令 UDP、音频 PCM、摄像头 NV21→JPEG、MediaProjection 共享屏幕"
+                + "\n3.1.0 安装纪元隔离防重放窗口 + resync 重封装自愈，解开重装后序号回退导致的永久发送中"
+                + "\nvoip 域逐帧 AES-GCM 加密通话媒体，控制包 HMAC 防篡改，充值/安全中心入口与未送达重试补齐", safe);
         r.add("系统与链路守护", "前台服务 " + (com.yuel.app.net.YuelService.up() ? "已常驻" : "未启动")
                 + " · " + YuelTransport.get().status()
                 + "\n" + com.yuel.app.ui.YuelDress.status(c)
@@ -87,6 +89,11 @@ public final class YuShield {
                 + "\n" + com.yuel.app.ui.YuelDress.status(c)
                 + "\n语音 AudioRecord/AudioTrack · 视频 Camera NV21→JPEG · 共享屏幕 MediaProjection+ImageReader"
                 + "\n四类装扮槽位独立，换头像框不影响已用气泡；图片/视频/文件统一可缩放预览", safe);
+        r.add("加密覆盖守护", com.yuel.app.core.yec.YecCrypto.coverage()
+                + "\n" + com.yuel.app.core.yec.YecKeyVault.status(c)
+                + "\n消息 AES-256-GCM(msg) · 媒体帧 AES-256-GCM(voip) · 控制包 HMAC-SHA256"
+                + "\n安装纪元隔离防重放窗口；resync 重封装让旧密文死锁可自愈"
+                + "\n充值入口回到钱包主页 · 抽屉直达账号安全中心 · 未送达消息可点按重试", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -94,7 +101,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 16
+        return SIGNATURE.contains("1.0.0") && r.size() >= 17
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");
