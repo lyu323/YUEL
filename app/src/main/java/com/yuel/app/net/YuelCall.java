@@ -134,23 +134,54 @@ public final class YuelCall {
     public long bytesOut() { return bytesOut; }
 
     private void signal(String action) { signalTo(action, peerId, callId); }
-    /** 指定目标发信令：忙线回执必须发给新邀请方，不能沿用在通话中的旧 peerId */
+    private volatile String lastAckSid = "", pendingSid = "", pendingPacket = "", pendingTarget = "";
+    private volatile int ackRetry = 0;
+    /** 3.8.0 关键信令（accept/reject/end/busy/switch）缺回执时按 800ms 重投，最多 5 次 */
+    private final Runnable ackLoop = new Runnable() {
+        @Override public void run() {
+            if (pendingSid.isEmpty() || pendingSid.equals(lastAckSid)) { pendingSid = ""; return; }
+            if (ackRetry++ >= 5) { pendingSid = ""; return; }
+            YuelTransport.get().sendCallSignal(pendingPacket, pendingTarget);
+            main.postDelayed(this, 800L);
+        }
+    };
+    /** 指定目标发信令：忙线回执必须发给新邀请方，不能沿用在通话中的旧 peerId。
+     *  3.8.0 走 UDP 全通道 + TCP 信令专线，来电不再依赖单一广播包。 */
     private void signalTo(String action, String to, String cid) {
         if (c == null) c = YuelRepo.appContext();
         if (c == null) return;
         try {
+            String sid = "s_" + YuelDb.newId();
             JSONObject j = new JSONObject();
             j.put("t", "call"); j.put("action", action); j.put("id", cid);
             j.put("from", YuelRepo.get(c).selfId()); j.put("to", to);
             j.put("name", YuelRepo.get(c).selfName()); j.put("kind", kind);
+            j.put("sid", sid);
             YecProtocol.sign(j);
             String packet = j.toString();
             signalsOut++;
-            YuelTransport.get().send(packet);
-            // 3.3.0：除广播外再向已学到的真实对端 IP 定向单播一次，规避 AP 隔离丢弃广播
             String targetIp = !peerIp.isEmpty() && !peerIp.startsWith("bt:") ? peerIp : findIp(to);
-            if (!targetIp.isEmpty() && !targetIp.startsWith("bt:"))
-                YuelTransport.get().sendTo(packet, targetIp);
+            YuelTransport.get().sendCallSignal(packet, targetIp);
+            if (!"invite".equals(action) && !"ring".equals(action) && !"callack".equals(action)) {
+                lastAckSid = ""; pendingSid = sid; pendingPacket = packet; pendingTarget = targetIp;
+                ackRetry = 0; main.removeCallbacks(ackLoop); main.postDelayed(ackLoop, 800L);
+            }
+        } catch (Throwable ignored) {}
+    }
+    /** 回执某条已收到的信令，让发送方停止重投；callack 本身不再要求回执 */
+    private void sendCallAck(String origSid, String to, String cid) {
+        if (origSid == null || origSid.isEmpty()) return;
+        if (c == null) c = YuelRepo.appContext();
+        if (c == null) return;
+        try {
+            JSONObject j = new JSONObject();
+            j.put("t", "call"); j.put("action", "callack"); j.put("id", cid);
+            j.put("from", YuelRepo.get(c).selfId()); j.put("to", to);
+            j.put("name", YuelRepo.get(c).selfName()); j.put("kind", kind);
+            j.put("sid", origSid);
+            YecProtocol.sign(j);
+            YuelTransport.get().sendCallSignal(j.toString(),
+                    !peerIp.isEmpty() && !peerIp.startsWith("bt:") ? peerIp : findIp(to));
         } catch (Throwable ignored) {}
     }
     private void setState(String s, String info) {
@@ -267,6 +298,12 @@ public final class YuelCall {
         signalsIn++;
         String action = j.optString("action", ""), id = j.optString("id", "");
         String from = j.optString("from", "");
+        if ("callack".equals(action)) {
+            lastAckSid = j.optString("sid", ""); pendingSid = "";
+            main.removeCallbacks(ackLoop); return;
+        }
+        // 任何真实信令都先回执，发送方据此停止重投
+        sendCallAck(j.optString("sid", ""), from, id);
         if ("invite".equals(action)) {
             // 3.5.0 不再用 to 过滤：conv.peer_id 常是重装/切账号前的旧 id，
             // 严格比较会把真实的 invite 静默丢弃（聊天消息不带 to 所以一直正常）。
@@ -285,6 +322,8 @@ public final class YuelCall {
             incoming = true; active = false;
             setState("incoming", caller + " 来电");
             try { YuelService.ensure(c); } catch (Throwable ignored) {}
+            // 3.8.0：来电到达立刻宣告上线并补发待送达包，让主叫侧 IP/纪元同步
+            try { YuelRepo.get(c).wakeLink(); } catch (Throwable ignored) {}
             // 全屏意图 + 通知动作是后台/锁屏来电唯一可靠的拉起方式
             YuelNotify.showCall(c, callId, caller, kind);
             try {
@@ -394,6 +433,12 @@ public final class YuelCall {
         startAudio();
         if (K_VIDEO.equals(kind)) startCamera(null);
     }
+    /** 3.8.0 权限在通话页动态授予后重启媒体通道：此前 startMedia 已失败会永久无声无画 */
+    public synchronized void restartMedia() {
+        if (!active) return;
+        stopMedia();
+        startMedia();
+    }
     private void sendDatagram(byte tag, byte[] data, int len) {
         if (!mediaRunning || sock == null || peerIp.isEmpty()) return;
         try {
@@ -419,6 +464,10 @@ public final class YuelCall {
             track = new AudioTrack(AudioManager.STREAM_VOICE_CALL, RATE,
                     AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                     Math.max(min, AUDIO_BUF * 4), AudioTrack.MODE_STREAM);
+            try {
+                AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            } catch (Throwable ignored) {}
             recorder.startRecording(); track.play();
             Thread t = new Thread(new Runnable() {
                 @Override public void run() {
@@ -530,6 +579,10 @@ public final class YuelCall {
             }
         } catch (Throwable ignored) {}
         camera = null;
+        try {
+            AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) am.setMode(AudioManager.MODE_NORMAL);
+        } catch (Throwable ignored) {}
         stopScreen();
         try { if (camThread != null) camThread.quitSafely(); } catch (Throwable ignored) {}
         camThread = null; camHandler = null;

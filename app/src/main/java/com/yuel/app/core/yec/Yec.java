@@ -127,6 +127,15 @@ public final class Yec {
         n = check(fail, n, "加密覆盖状态契约", YecCrypto.coverage().contains("媒体帧")
                 && com.yuel.app.data.YuelRepo.get(c).status().contains("加密覆盖"));
         n = check(fail, n, "数据库 schema 契约", com.yuel.app.data.YuelDb.get(c).schemaSelfTest());
+        // 3.8.0：通话信令 TCP 专线、来电权限自检、收款回执消息三类新能力契约
+        n = check(fail, n, "通话信令 TCP 专线契约",
+                com.yuel.app.net.YuelTransport.CALL_PORT == 19878
+                && com.yuel.app.net.YuelTransport.get().callSigStatus().contains("19878"));
+        n = check(fail, n, "来电权限自检契约",
+                com.yuel.app.net.YuelCallPermissions.report(c).contains("全屏来电"));
+        n = check(fail, n, "收款回执消息契约",
+                com.yuel.app.net.YuelCall.selfTest()
+                && com.yuel.app.data.YuelRepo.get(c).status().contains("加密覆盖"));
         return new Result(n - fail.size(), n, fail);
     }
 

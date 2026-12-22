@@ -121,6 +121,26 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             }
         });
         root.addView(detail);
+        // 3.8.0 来电权限自检：把 Android 13/14 的通知与全屏来电限制显式呈现并可直达系统设置
+        TextView perm = UiKit.text(this, "来电权限自检 ›", 11, 0xFF7F96BE, false);
+        perm.setGravity(Gravity.CENTER);
+        perm.setPadding(0, UiKit.dp(this, 4), 0, 0);
+        perm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String r = com.yuel.app.net.YuelCallPermissions.report(CallActivity.this);
+                new androidx.appcompat.app.AlertDialog.Builder(CallActivity.this)
+                    .setTitle(com.yuel.app.net.YuelCallPermissions.allOk(CallActivity.this)
+                            ? "来电权限正常" : "来电可能不显示 · 建议开启")
+                    .setMessage(r + "\n\n若对方来电本机无弹窗，请在系统设置中允许「全屏通知」、"
+                            + "通知权限与后台运行，并保持两台设备在同一 WiFi。")
+                    .setPositiveButton("去系统设置开启", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) {
+                            com.yuel.app.net.YuelCallPermissions.openSettings(CallActivity.this);
+                        }
+                    }).setNegativeButton("关闭", null).show();
+            }
+        });
+        root.addView(perm);
 
         controls = new LinearLayout(this); controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
@@ -206,6 +226,13 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         p.leftMargin = UiKit.dp(this, 5); p.rightMargin = UiKit.dp(this, 5); t.setLayoutParams(p);
         t.setOnClickListener(l); return t;
     }
+    @Override public void onRequestPermissionsResult(int req, String[] ps, int[] gr) {
+        super.onRequestPermissionsResult(req, ps, gr);
+        // 3.8.0 动态授权前 startMedia 已跑过一次，授权后必须重启音频/摄像头采集
+        if (req == REQ_PERM && gr != null && gr.length > 0
+                && gr[0] == PackageManager.PERMISSION_GRANTED)
+            YuelCall.get().restartMedia();
+    }
     private void requestScreen() {
         try {
             MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -217,12 +244,25 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         if (req == REQ_SCREEN && res == RESULT_OK && data != null) {
             try {
                 com.yuel.app.net.YuelProjectionService.ensure(CallActivity.this);
-                MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-                DisplayMetrics dm = getResources().getDisplayMetrics();
-                int w = dm.widthPixels, hh = dm.heightPixels;
-                YuelCall.get().switchKind(YuelCall.K_SCREEN);
-                YuelCall.get().startScreen(m.getMediaProjection(res, data), w, hh, dm.densityDpi);
-                status.setText("正在共享本机屏幕");
+                final MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                final DisplayMetrics dm = getResources().getDisplayMetrics();
+                final int w = dm.widthPixels, hh = dm.heightPixels;
+                final Intent granted = data;
+                // 3.8.0 Android 14 要求 mediaProjection 前台服务真正 startForeground 后才能取
+                // MediaProjection；startForegroundService 是异步的，等到服务就绪再取，避免 SecurityException
+                h.post(new Runnable() {
+                    private int tries = 0;
+                    @Override public void run() {
+                        if (com.yuel.app.net.YuelProjectionService.up() || tries++ > 20) {
+                            try {
+                                YuelCall.get().switchKind(YuelCall.K_SCREEN);
+                                YuelCall.get().startScreen(m.getMediaProjection(RESULT_OK, granted),
+                                        w, hh, dm.densityDpi);
+                                status.setText("正在共享本机屏幕");
+                            } catch (Throwable t) { status.setText("屏幕采集授权失败：" + t.getMessage()); }
+                        } else h.postDelayed(this, 100L);
+                    }
+                });
             } catch (Throwable t) { status.setText("屏幕采集授权失败"); }
         }
     }

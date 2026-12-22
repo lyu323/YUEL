@@ -146,9 +146,11 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         String pid = cv == null ? "" : (cv.peerId == null ? "" : cv.peerId);
         YuelModels.Peer hit = null;
         for (YuelModels.Peer p : r.activePeers()) if (p.id.equals(pid)) { hit = p; break; }
-        state.setText(hit != null
-                ? "在线 · " + (hit.status == null || hit.status.isEmpty() ? "局域网可达" : hit.status)
-                        + (hit.city == null || hit.city.isEmpty() ? "" : " · " + hit.city)
+        // 3.8.0：状态默认值与前缀一致时不再重复拼接，避免标题出现两次在线
+        String st = hit == null || hit.status == null || hit.status.isEmpty()
+                || "在线".equals(hit.status) ? "" : " · " + hit.status;
+        String ct = hit == null || hit.city == null || hit.city.isEmpty() ? "" : " · " + hit.city;
+        state.setText(hit != null ? "在线" + st + ct
                 : cv != null && cv.kind == 2 ? "频道广播中" : "等待对方上线");
         state.setTextColor(hit != null ? 0xFF07C160 : UiKit.sub());
     }

@@ -1274,6 +1274,26 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         m.addView(UiKit.text(this, com.yuel.app.core.yec.YecCrypto.status(), 11, UiKit.sub(), false));
         m.addView(UiKit.text(this, "ack 发 " + t.acksSent() + " / 收 " + t.acksReceived(), 11, UiKit.sub(), false));
         box.addView(m);
+        // 3.8.0 来电权限自检：把通知/全屏来电/电池优化这些真因摆到台面上并可直达设置
+        LinearLayout perm = UiKit.card(this);
+        perm.addView(UiKit.text(this, "来电可达性", 15, UiKit.text(), true));
+        perm.addView(UiKit.text(this, com.yuel.app.net.YuelCallPermissions.report(this),
+                11, UiKit.sub(), false));
+        perm.addView(btn("来电权限自检 / 去开启", UiKit.green(), new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new androidx.appcompat.app.AlertDialog.Builder(FeatureActivity.this)
+                    .setTitle(com.yuel.app.net.YuelCallPermissions.allOk(FeatureActivity.this)
+                            ? "来电权限正常" : "来电可能不显示")
+                    .setMessage(com.yuel.app.net.YuelCallPermissions.report(FeatureActivity.this)
+                            + "\n\n若对方来电无弹窗，请允许「全屏通知」并保持两台设备同一 WiFi。")
+                    .setPositiveButton("去系统设置", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int x) {
+                            com.yuel.app.net.YuelCallPermissions.openSettings(FeatureActivity.this);
+                        }
+                    }).setNegativeButton("关闭", null).show();
+            }
+        }));
+        box.addView(perm);
         LinearLayout sys = UiKit.card(this);
         sys.addView(UiKit.text(this, "两个核心系统", 15, UiKit.text(), true));
         com.yuel.app.core.yec.Yec.Result res = com.yuel.app.core.yec.Yec.selfTest(this);

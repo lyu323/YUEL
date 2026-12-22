@@ -127,6 +127,11 @@ public final class YuShield {
                 + "条形码模式接 ZXing 10 种格式（QR + 一维），相册/相机/手动输入共用全格式解码\n"
                 + "传输页「刷新局域网发现」清僵尸 + 立即 HELLO + 重绘；接收记录显示真实文件名\n"
                 + "链路诊断刷新发现、钱包领取式文案口径与实现一致", safe);
+        r.add("来电与收款回执守护", "3.8.0 通话信令新增 TCP 19878 专线：UDP 广播被 AP 隔离仍定向可达\n"
+                + "关键信令带 sid 回执 + 800ms 重投；来电唤醒屏幕、全屏来电/通知权限自检与设置直达\n"
+                + "通话页授权后重启媒体、Android 14 投屏前台服务就绪后再取 MediaProjection\n"
+                + "领取后真实回送 type=7「已收款」加密消息（ack/补发），控制包兜底按 tid 幂等插卡\n"
+                + "修复聊天标题「在线 · 在线 · 桂平」重复与转账卡片倒计时折行", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -134,7 +139,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 23
+        return SIGNATURE.contains("1.0.0") && r.size() >= 24
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

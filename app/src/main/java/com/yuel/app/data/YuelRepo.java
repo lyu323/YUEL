@@ -156,6 +156,7 @@ public final class YuelRepo {
         if (type == 4) return "[位置] " + locationBrief(body);
         if (type == 5) return "[转账] ¥" + jsonDouble(body, "amt", 0);
         if (type == 6) return "[红包] ¥" + jsonDouble(body, "amt", 0);
+        if (type == 7) return "[已收款] ¥" + jsonDouble(body, "amt", 0);
         return body;
     }
     private String mediaDisplay(String body) {
@@ -271,9 +272,41 @@ public final class YuelRepo {
         insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
                 "已领取" + (p.gift == 1 ? "红包" : "转账") + " ¥" + p.amt, 0);
         sendControl(tid, "claim", p.amt, "对方已领取 ¥" + p.amt);
+        // 3.8.0：领取后由本端真实「发一条消息回来」，对端聊天里出现「已收款」卡片，
+        // 走 YEC 加密 + ack + 退避补发，离线也不丢；不只是静默改卡片状态。
+        sendReceipt(p);
         YuelBus.get().post("wallet"); YuelBus.get().post("message");
         return true;
     }
+    /** 3.8.0 收款回执消息（type=7）：QQ/微信式「已收款」卡片，作为真实网络消息发回发出方 */
+    private void sendReceipt(YuelModels.Purse p) {
+        try {
+            String cid = p.conv == null || p.conv.isEmpty()
+                    ? findOrCreateConv(p.peer == null || p.peer.isEmpty() ? "u_wallet" : p.peer,
+                            "收付款记录", 0) : p.conv;
+            if (conv(cid) == null) cid = findOrCreateConv("u_wallet", "收付款记录", 0);
+            JSONObject o = new JSONObject();
+            o.put("tid", p.tid); o.put("amt", p.amt); o.put("gift", p.gift);
+            o.put("label", "已收款");
+            sendEx(cid, o.toString(), 7);
+        } catch (Throwable ignored) {}
+    }
+    /** 控制包先到、回执消息晚到或丢失时的兜底：按 tid 幂等插入一条对端「已收款」卡片 */
+    private void insertReceiptIfAbsent(YuelModels.Purse p, double amt) {
+        if (p == null || p.conv == null || p.conv.isEmpty()) return;
+        try {
+            android.database.Cursor c0 = db.raw("SELECT COUNT(*) FROM messages WHERE conv_id=? AND type=7"
+                    + " AND body LIKE ?", new String[]{p.conv, "%" + p.tid + "%"});
+            int n = 0; try { if (c0.moveToFirst()) n = c0.getInt(0); } finally { c0.close(); }
+            if (n > 0) return;
+            JSONObject o = new JSONObject();
+            o.put("tid", p.tid); o.put("amt", amt); o.put("gift", p.gift); o.put("label", "已收款");
+            insertMessage(p.conv, p.peer == null ? "" : p.peer, "对方", o.toString(),
+                    System.currentTimeMillis(), 0, 7, 1);
+            touchConv(p.conv, "[已收款] ¥" + String.format(java.util.Locale.CHINA, "%.2f", amt), 0);
+        } catch (Throwable ignored) {}
+    }
+
     /** 发出方主动撤回：未领取时原路退还并通知对端 */
     public boolean cancelTransfer(String tid) {
         YuelModels.Purse p = db.purse(tid);
@@ -376,6 +409,7 @@ public final class YuelRepo {
             if ("claim".equals(action) && db.setPurseState(tid, YuelDb.P_CLAIMED)) {
                 insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
                         "已领取 · 对方" + (p.gift == 1 ? "红包" : "转账") + " ¥" + amt + "（已回送）", 0);
+                insertReceiptIfAbsent(p, amt);
             } else if ("expire".equals(action)) {
                 db.setPurseState(tid, YuelDb.P_REFUNDED);
             }

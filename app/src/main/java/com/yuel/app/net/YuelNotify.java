@@ -10,6 +10,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.PowerManager;
 
 import androidx.core.app.NotificationCompat;
 
@@ -23,6 +24,7 @@ public final class YuelNotify {
     public static final int CALL_NOTIFY_ID = 20260101;
     private static volatile Ringtone ringtone;
     private static volatile Vibrator vibrator;
+    private static volatile PowerManager.WakeLock wake;
     private YuelNotify() {}
 
     /** 3.3.0 来电：全屏意图 + 铃声/振动 + 通知栏接听/拒绝按钮。
@@ -70,6 +72,7 @@ public final class YuelNotify {
                     .setPriority(NotificationCompat.PRIORITY_MAX)
                     .setCategory(NotificationCompat.CATEGORY_CALL)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setShowWhen(true).setWhen(System.currentTimeMillis())
                     .setOngoing(true)
                     .setAutoCancel(false)
                     .setTimeoutAfter(30000L)
@@ -78,6 +81,16 @@ public final class YuelNotify {
                     .addAction(R.mipmap.ic_launcher, "接听", pa)
                     .addAction(R.mipmap.ic_launcher, "拒绝", pr);
             nm.notify(CALL_NOTIFY_ID, b.build());
+            // 3.8.0 锁屏来电点不亮屏幕等于看不见：短暂唤醒屏幕并持有唤醒锁 35 秒
+            try {
+                PowerManager pm = (PowerManager) c.getApplicationContext().getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wake = pm.newWakeLock(PowerManager.FULL_WAKE_LOCK
+                            | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE,
+                            "yuel:incoming-call");
+                    wake.setReferenceCounted(false); wake.acquire(35000L);
+                }
+            } catch (Throwable ignored) {}
             startRing(c);
         } catch (Throwable ignored) {}
     }
@@ -105,6 +118,8 @@ public final class YuelNotify {
         ringtone = null;
         try { if (vibrator != null) vibrator.cancel(); } catch (Throwable ignored) {}
         vibrator = null;
+        try { if (wake != null && wake.isHeld()) wake.release(); } catch (Throwable ignored) {}
+        wake = null;
     }
     public static void clearCall(Context c) {
         stopRing(c);

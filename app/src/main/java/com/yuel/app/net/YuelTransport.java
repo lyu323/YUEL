@@ -25,7 +25,7 @@ import java.util.Set;
 /** YUEL 2.9.1 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
  *  UDP/TCP 监听均带自动重连，网络切换后不会永久失效。 */
 public final class YuelTransport {
-    public static final int UDP_PORT = 19876, TCP_PORT = 19877;
+    public static final int UDP_PORT = 19876, TCP_PORT = 19877, CALL_PORT = 19878;
     private static final YuelTransport I = new YuelTransport();
     public static YuelTransport get() { return I; }
     private Context c;
@@ -52,6 +52,9 @@ public final class YuelTransport {
         udp.setDaemon(true); udp.start();
         Thread tcp = new Thread(new Runnable() { @Override public void run() { tcpLoop(); } }, "yuel-tcp");
         tcp.setDaemon(true); tcp.start();
+        // 3.8.0 通话信令 TCP 专线：UDP 广播被 AP 隔离/丢包时，来电仍能定向送达
+        Thread call = new Thread(new Runnable() { @Override public void run() { callCtrlLoop(); } }, "yuel-call-sig");
+        call.setDaemon(true); call.start();
         Thread hello = new Thread(new Runnable() {
             @Override public void run() {
                 while (running) {
@@ -96,6 +99,72 @@ public final class YuelTransport {
             } finally { if (s != null) try { s.close(); } catch (Exception ignored) {} }
             if (running) try { Thread.sleep(1200L); } catch (InterruptedException ignored) {}
         }
+    }
+
+    /** 3.8.0 通话信令 TCP 监听：一行一个 JSON 控制包，与消息链路共用 onPacket 准入校验 */
+    private void callCtrlLoop() {
+        while (running) {
+            ServerSocket ss = null;
+            try {
+                ss = new ServerSocket(); ss.setReuseAddress(true);
+                ss.bind(new java.net.InetSocketAddress(CALL_PORT));
+                callSigState = "监听中";
+                while (running) {
+                    final Socket sk = ss.accept();
+                    Thread t = new Thread(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                sk.setSoTimeout(3000);
+                                java.io.BufferedReader in = new java.io.BufferedReader(
+                                        new java.io.InputStreamReader(sk.getInputStream(), "UTF-8"));
+                                String line = in.readLine();
+                                if (line != null && !line.isEmpty()) {
+                                    received++; bytesReceived += line.length();
+                                    YuelRepo.get(c).onPacket(line, sk.getInetAddress().getHostAddress());
+                                }
+                            } catch (Throwable ignored) {}
+                            finally { try { sk.close(); } catch (Throwable ignored) {} }
+                        }
+                    }, "yuel-call-sig-read");
+                    t.setDaemon(true); t.start();
+                }
+            } catch (Exception e) { callSigState = "重连中"; }
+            finally { if (ss != null) try { ss.close(); } catch (Exception ignored) {} }
+            if (running) try { Thread.sleep(1200L); } catch (InterruptedException ignored) {}
+        }
+    }
+    private volatile String callSigState = "未启动", callSigOk = 0L, callSigFail = 0L;
+
+    /** 3.8.0 通话信令定向 TCP 投递：UDP 广播 + 活跃对端定向单播之外再走一条可靠连接 */
+    public void sendCallSignal(String json, String targetIp) {
+        if (!running || c == null || json == null) return;
+        send(json); // 原 UDP 全通道（含子网广播、蓝牙链路）保留
+        java.util.Set<String> ips = new java.util.HashSet<>();
+        if (targetIp != null && !targetIp.isEmpty() && !targetIp.startsWith("bt:")) ips.add(targetIp);
+        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().activePeers())
+            if (p.ip != null && !p.ip.isEmpty() && !p.ip.startsWith("bt:")) ips.add(p.ip);
+        for (final String ip : ips) {
+            final String packet = json;
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    java.net.Socket sk = null;
+                    try {
+                        sk = new java.net.Socket();
+                        sk.connect(new java.net.InetSocketAddress(ip, CALL_PORT), 1500);
+                        sk.setSoTimeout(1500);
+                        java.io.OutputStream os = sk.getOutputStream();
+                        os.write((packet + "\n").getBytes("UTF-8")); os.flush();
+                        sent++; bytesSent += packet.length(); callSigOk++;
+                    } catch (Throwable ignored) { callSigFail++; }
+                    finally { if (sk != null) try { sk.close(); } catch (Throwable ignored) {} }
+                }
+            }, "yuel-call-sig-send");
+            t.setDaemon(true); t.start();
+        }
+    }
+    public String callSigStatus() {
+        return "通话信令 TCP " + CALL_PORT + " " + callSigState
+                + " · 定向成功 " + callSigOk + " / 失败 " + callSigFail;
     }
 
     private void tcpLoop() {
@@ -286,13 +355,14 @@ public final class YuelTransport {
     public int mediaSent() { return mediaSent; }
 
     public String status() {
-        return "YuelTransport/3.7.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/3.8.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()
                 + " · 对端 " + (c == null ? 0 : YuelRepo.get(c).db().peers().size()) + " 台"
                 + " · 待送达 " + (c == null ? 0 : YuelRepo.get(c).db().pendingCount()) + " 包"
                 + " · 媒体 " + mediaSent + " 文件"
+                + " · " + callSigStatus()
                 + " · " + (running ? "运行中" : "未启动");
     }
     public boolean running() { return running; }

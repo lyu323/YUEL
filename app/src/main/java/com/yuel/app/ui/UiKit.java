@@ -251,6 +251,8 @@ public final class UiKit {
             holder.addView(locationCard(c, mine, s));
         } else if (type == 5 || type == 6) {
             holder.addView(transferCard(c, mine, s, type == 6));
+        } else if (type == 7) {
+            holder.addView(receiptCard(c, mine, s));
         } else if (type == 2) {
             // 3.6.0 语音气泡：解析 YUELF|key|显示名|真实路径，点击用 MediaPlayer 播放，不再显示索引串
             String[] seg = (s == null ? "" : s).split("\\|", 4);
@@ -438,7 +440,7 @@ public final class UiKit {
         else if (com.yuel.app.data.YuelDb.P_PENDING.equals(state)) {
             long left = Math.max(0, p.expire - System.currentTimeMillis());
             // 3.5.0：对面发给我显示「未收款」；我发出去显示「等待对方领取」
-            tag = (in ? "未收款 · 点击领取" : "等待对方领取") + " · 剩余 " + (left / 3600000L) + " 小时";
+            tag = (in ? "未收款 · 点击领取" : "等待对方领取") + " · " + (left / 3600000L) + "小时";
         } else tag = in ? "未收款" : "待领取";
 
         int[] colors = dim ? new int[]{0xFFB6A89B, 0xFF9E8E80}
@@ -473,6 +475,7 @@ public final class UiKit {
         info.addView(text(c, "¥" + String.format(java.util.Locale.CHINA, "%.2f", amt),
                 24, 0xFFFFFFFF, true));
         TextView st = text(c, tag, 14, 0xEEFFFFFF, false);
+        st.setSingleLine(true); st.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.topMargin = dp(c, 3); st.setLayoutParams(sp); info.addView(st);
         if (!note.isEmpty()) {
@@ -531,6 +534,58 @@ public final class UiKit {
                 }
             });
         }
+        return wrap;
+    }
+
+    /** 3.8.0 对方领取后真实回送的「已收款」卡片：橙金气泡 + 圆环勾 + 金额 + 状态 + 类型标签 */
+    private static View receiptCard(Context c, boolean mine, String s) {
+        double amt = 0; int gift = 0;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(s == null ? "" : s);
+            amt = o.optDouble("amt", 0); gift = o.optInt("gift", 0);
+        } catch (Exception ignored) {}
+        LinearLayout wrap = new LinearLayout(c); wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setGravity(mine ? Gravity.END : Gravity.START);
+        wrap.setClipChildren(false); wrap.setClipToPadding(false);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout v = new LinearLayout(c); v.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFFD9953E, 0xFFC07A28});
+        gd.setCornerRadius(dp(c, 10)); v.setBackground(gd);
+        v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 10));
+        v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout head = new LinearLayout(c); head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout ring = new FrameLayout(c);
+        GradientDrawable rd = new GradientDrawable(); rd.setShape(GradientDrawable.OVAL);
+        rd.setColor(0x00000000); rd.setStroke(Math.max(2, dp(c, 3)), 0xAAFFFFFF);
+        ring.setBackground(rd);
+        ring.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 54), dp(c, 54)));
+        TextView check = text(c, "✓", 30, 0xEEFFFFFF, true); check.setGravity(Gravity.CENTER);
+        ring.addView(check, new FrameLayout.LayoutParams(-1, -1)); head.addView(ring);
+        LinearLayout info = new LinearLayout(c); info.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, -2, 1f);
+        ip.leftMargin = dp(c, 14); info.setLayoutParams(ip);
+        info.addView(text(c, "¥" + String.format(java.util.Locale.CHINA, "%.2f", amt),
+                24, 0xFFFFFFFF, true));
+        info.addView(text(c, "已收款", 14, 0xEEFFFFFF, false));
+        head.addView(info);
+        v.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        View sep = new View(c); sep.setBackgroundColor(0x33FFFFFF);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1)));
+        sp.topMargin = dp(c, 12); sep.setLayoutParams(sp); v.addView(sep);
+        TextView label = text(c, gift == 1 ? "红包" : "转账", 12, 0xDDFFFFFF, false);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-1, -2);
+        lp2.topMargin = dp(c, 7); label.setLayoutParams(lp2); v.addView(label);
+        View tail = new View(c);
+        GradientDrawable td = new GradientDrawable(); td.setColor(0xFFC07A28);
+        tail.setBackground(td); tail.setRotation(45f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(c, 13), dp(c, 13));
+        tlp.topMargin = dp(c, 24);
+        if (mine) tlp.leftMargin = -dp(c, 7); else tlp.rightMargin = -dp(c, 7);
+        tail.setLayoutParams(tlp);
+        if (mine) { wrap.addView(v); wrap.addView(tail); }
+        else { wrap.addView(tail); wrap.addView(v); }
         return wrap;
     }
 
