@@ -1,9 +1,37 @@
-# YUEL · 3.10.0
+# YUEL · 3.11.0
 
 全新制作的轻量 IM App，仓库与 App 同名 **YUEL**。
-3.10.0 主线：共享屏幕与视频通话**双向画面真正显示**，布局对齐 QQ/微信。
+3.11.0 主线：终结「一更新就冒出新账号」与「好友消息串进收付款记录」。
 
-## 3.10.0 关键变化（本次）
+## 3.11.0 关键变化（本次）
+- **身份漂移根因：两套身份源**。
+  `selfId()` 取的是 `accounts` 表的 active 行 id，而该 id 在 `YuelDb.seed()` 里由
+  **随机 UUID**（`yuel_salt`，存 SQLite）派生；`YecKeyVault` 另有一套 SharedPreferences
+  的安装级 salt。覆盖升级/备份恢复一旦让 SQLite 重建，seed 生成新 UUID → `selfId()` 变 →
+  对端把本机当新好友，每次更新都新建会话与账号。
+  现在统一到 `YecKeyVault.identity()` 的**安装级固定 salt**派生 `y_` id：
+  `selfId()` 只读 `settings.yuel_id`（缺失时用 `stableId()` 补齐），
+  `seed()` 与 `ensureAccount()` 都用同一个 id。**只有用户主动「切换账号」才改网络身份**。
+  DB v13 迁移把 active 账号与 yuel_id 归一到 stableId，删掉幽灵账号行并同步会话/单据引用。
+- **好友消息串进「收付款记录」根因：本地会话 id 跨设备撞车**。
+  `u_wallet` 是硬编码的本机账本会话，两台设备 id 完全相同；`sendEx` 却把 `conv` 原样
+  发到网络，接收端 `conv("u_wallet")` 命中自己的账本会话、`ensureConv` 直接返回，
+  于是对方在账本页发的消息（还有 "1"、语音、图片）全落进本机的「收付款记录」。
+  现在 `u_` 前缀统一判为**本机只读会话**：`sendEx` / `sendMedia` / `transfer` 一律不发网络包；
+  收包时 `conv` 为空或 `u_` 前缀（或已存在会话的 peer_id 是 `u_`）都按
+  `findOrCreateConv(from, cname, 0)` 重建**真实好友会话**；收款回执也不再回退 `u_wallet`。
+  `ensureConv` 同样拒绝 `u_` cid。
+- **聊天页**：账本会话输入栏改成「本机账本会话 · 仅记录，不能发消息」，
+  状态栏固定「本机账本 · 与好友聊天请回到会话列表」且不被在线状态覆盖；
+  加号面板的动作在本页拦截并引导，菜单里的「清空本机账本记录」保留。
+- **脏数据清理**：v13 删掉已被串台污染的网络消息（`conv_id` 属于 `u_wallet` 且 `local=0`），
+  只留本机账本记录，并清零该会话角标。
+- **会话自愈加严**：`healConversationPeer` 现在先查旧 peer_id 是否仍在心跳窗口内，
+  在线就不迁移，避免两台真好友互相抢会话。
+- **守护**：YEC 新增「安装级唯一身份契约」「本机账本会话隔离契约」，
+  YU盾 报告 27 项含「身份与会话隔离守护」；版本 3.11.0 / versionCode 24。
+
+## 3.10.0 关键变化
 - **黑屏根因：帧序号串台，画面帧被误判重复整帧丢弃**。
   3.9.0 的 TCP 19880 媒体专线让声音通了，但 UDP 与 TCP **两个接收线程**并发调用
   `YecCipher.openFrame()`，其 `LAST_FRAME_SEQ` 是静态 volatile，后一个线程会覆盖前一个的值；

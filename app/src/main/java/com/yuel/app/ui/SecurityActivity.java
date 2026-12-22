@@ -108,7 +108,7 @@ public final class SecurityActivity extends AppCompatActivity {
             safeCard("YU盾 报告", "报告生成异常，已隔离：" + t.getClass().getSimpleName()
                     + " · " + t.getMessage(), notice);
         }
-        TextView v = UiKit.text(this, "YUEL 3.10.0 · " + Yec.SIGNATURE + " · " + YuShield.SIGNATURE
+        TextView v = UiKit.text(this, "YUEL 3.11.0 · " + Yec.SIGNATURE + " · " + YuShield.SIGNATURE
                         + " · 纪元 " + YecKeyVault.epoch(this) + " · 协议签名 "
                         + (YecProtocol.selfTest() ? "就绪" : "异常"),
                 12, UiKit.SUB, false);

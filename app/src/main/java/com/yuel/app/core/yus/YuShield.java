@@ -145,6 +145,12 @@ public final class YuShield {
                 + "去重窗口 512 并分批淘汰；status 暴露画面帧/音频帧/解码失败/超限丢弃\n"
                 + "微信式布局：本端摄像头小窗浮在远端画面右下角，共享屏幕时隐藏；\n"
                 + "未收到画面时显示真实原因提示；switchKind 真停/起摄像头，对端布局同步刷新", safe);
+        r.add("身份与会话隔离守护", "3.11.0 统一唯一身份源：YecKeyVault.identity 的安装级 salt 派生 y_ id，\n"
+                + "selfId 只读 settings.yuel_id，不再取 accounts 行（旧 seed 用随机 UUID，DB 重建即漂移）\n"
+                + "DB v13 把 active 账号与 yuel_id 归一到 stableId，删幽灵账号行并同步会话/单据引用\n"
+                + "u_ 前缀本机账本会话彻底隔离：sendEx/sendMedia/transfer 拒发网络包，\n"
+                + "收包 conv 为 u_ 或空时按 from 重建真实聊天会话，收款回执不回退 u_wallet\n"
+                + "v13 清理已被串台污染的网络消息；聊天页账本会话只读并给出明确提示", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -152,7 +158,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 26
+        return SIGNATURE.contains("1.0.0") && r.size() >= 27
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

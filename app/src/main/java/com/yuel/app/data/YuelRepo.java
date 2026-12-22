@@ -32,20 +32,30 @@ public final class YuelRepo {
     private YuelRepo(Context ctx) { c = ctx; db = YuelDb.get(ctx); ensureAccount(); }
 
     private void ensureAccount() {
-        if (db.activeAccount() != null) return;
-        // 3.9.0：账号表为空时复用安装级 yuel_id 重建，绝不随机生成新身份。
-        // 旧实现每次都 newId()，覆盖升级/备份恢复后 selfId 一变，好友名字与会话全部对不上。
-        String aid = db.setting("yuel_id", "");
-        if (aid == null || !aid.startsWith("y_")) aid = "y_" + YuelDb.newId();
+        // 3.11.0：保证 accounts 里一定有一行 id == selfId()，否则昵称/头像更新会落空。
+        String aid = selfId();
+        android.database.Cursor cu = db.raw("SELECT COUNT(*) FROM accounts WHERE id=?", new String[]{aid});
+        int n = 0; try { if (cu.moveToFirst()) n = cu.getInt(0); } finally { cu.close(); }
+        if (n > 0) return;
         ContentValues v = new ContentValues();
         v.put("id", aid); v.put("name", "林囚宇");
         v.put("avatar", 0); v.put("active", 1); v.put("ts", System.currentTimeMillis());
         db.put("accounts", v);
-        db.setSetting("yuel_id", aid);
     }
+    /** 3.11.0 网络协议身份唯一来源：安装级 yuel_id，绝不随 accounts 表内容或 DB 重建变化。
+     *  旧实现取 activeAccount().id，而该 id 由 seed 里的随机 UUID 派生（另一套身份源），
+     *  覆盖升级/备份恢复后 DB 重建就换 id，对端把本机当新好友、每次更新冒出新账号。 */
     public String selfId() {
-        YuelModels.Account a = db.activeAccount();
-        return a == null ? "y_unknown" : a.id;
+        String id = db.setting("yuel_id", "");
+        if (id == null || !id.startsWith("y_") || id.length() < 8) {
+            id = db.stableId();
+            db.setSetting("yuel_id", id);
+        }
+        return id;
+    }
+    /** 本地账本/系统会话：绝不参与网络收发，两台设备 id 相同会串台 */
+    private static boolean isLocalConv(String cid) {
+        return cid == null || cid.isEmpty() || cid.startsWith("u_");
     }
     public String selfName() {
         YuelModels.Account a = db.activeAccount();
@@ -130,6 +140,10 @@ public final class YuelRepo {
     /** 返回本地消息 id，供红包/转账单据与消息体绑定 */
     public String sendEx(String convId, String text, int type) {
         if (text == null || text.trim().isEmpty()) return null;
+        // 3.11.0 u_ 前缀是本机账本/系统会话（两台设备 id 相同），
+        // 旧实现把 conv 原样发到网络，对端命中自己的 u_wallet，好友消息全落进「收付款记录」。
+        // 这类会话只允许本地记录，绝不网络化。
+        if (isLocalConv(convId)) return null;
         String body = YecStabilityGuard.limitText(text.trim());
         long ts = System.currentTimeMillis();
         String mid = insertMessage(convId, selfId(), selfName(), body, ts, 1, type);
@@ -186,6 +200,7 @@ public final class YuelRepo {
      *  对端按 key 绑定收件箱里的真实本地路径，不再是"对端没有这个绝对路径"的占位图。 */
     public boolean sendMedia(String convId, java.io.File file, int kind, String display) {
         if (file == null || !file.exists() || file.length() <= 0) return false;
+        if (isLocalConv(convId)) return false; // 3.11.0 本机账本会话不发网络媒体
         String key = "f_" + YuelDb.newId();
         String name = (display == null || display.isEmpty()) ? file.getName() : display;
         name = name.replace('|', '_').replace('/', '_');
@@ -231,7 +246,7 @@ public final class YuelRepo {
     // ---------- 3.0.0 红包/转账：发出→对方领取才到账，24 小时未领自动退还（QQ/微信式） ----------
     /** 发出方：本机先扣款形成待领取单据，对端只有点「领取」才入账；24h 未领由 checkRefunds 自动退还。 */
     public boolean transfer(String convId, double amount, String note, boolean gift) {
-        if (amount <= 0) return false;
+        if (amount <= 0 || isLocalConv(convId)) return false; // 3.11.0 账本会话不发起转账
         String n = note == null ? "" : note.trim();
         String tid = "t_" + YuelDb.newId();
         String tag = gift ? "红包 · " : "转账 · ";
@@ -290,10 +305,11 @@ public final class YuelRepo {
     /** 3.8.0 收款回执消息（type=7）：QQ/微信式「已收款」卡片，作为真实网络消息发回发出方 */
     private void sendReceipt(YuelModels.Purse p) {
         try {
-            String cid = p.conv == null || p.conv.isEmpty()
-                    ? findOrCreateConv(p.peer == null || p.peer.isEmpty() ? "u_wallet" : p.peer,
-                            "收付款记录", 0) : p.conv;
-            if (conv(cid) == null) cid = findOrCreateConv("u_wallet", "收付款记录", 0);
+            // 3.11.0 回执必须发回真实好友会话，绝不回退到 u_wallet 本机账本会话
+            String cid = isLocalConv(p.conv)
+                    ? findOrCreateConv(p.peer == null ? "" : p.peer, "局域网好友", 0)
+                    : p.conv;
+            if (conv(cid) == null || isLocalConv(cid)) return;
             JSONObject o = new JSONObject();
             o.put("tid", p.tid); o.put("amt", p.amt); o.put("gift", p.gift);
             o.put("label", "已收款");
@@ -302,7 +318,7 @@ public final class YuelRepo {
     }
     /** 控制包先到、回执消息晚到或丢失时的兜底：按 tid 幂等插入一条对端「已收款」卡片 */
     private void insertReceiptIfAbsent(YuelModels.Purse p, double amt) {
-        if (p == null || p.conv == null || p.conv.isEmpty()) return;
+        if (p == null || isLocalConv(p.conv)) return;
         try {
             android.database.Cursor c0 = db.raw("SELECT COUNT(*) FROM messages WHERE conv_id=? AND type=7"
                     + " AND body LIKE ?", new String[]{p.conv, "%" + p.tid + "%"});
@@ -542,6 +558,11 @@ public final class YuelRepo {
             try { while (old.moveToNext()) { cnt++; if (cnt == 1) { cid = old.getString(0); oldPeer = old.getString(1); } } }
             finally { old.close(); }
             if (cnt != 1 || cid.isEmpty() || oldPeer.isEmpty()) return;
+            // 3.11.0 旧对端仍在心跳窗口内说明它其实在线，不做迁移，避免两台真好友互相抢会话
+            android.database.Cursor live = db.raw("SELECT COUNT(*) FROM peers WHERE id=? AND last_seen>=?",
+                    new String[]{oldPeer, String.valueOf(System.currentTimeMillis() - YuelDb.PEER_WINDOW_MS)});
+            int ln = 0; try { if (live.moveToFirst()) ln = live.getInt(0); } finally { live.close(); }
+            if (ln > 0) return;
             db.exec("UPDATE conversations SET peer_id=? WHERE id=?", liveId, cid);
             // 单据里的 peer 字段同步，保证领取/退还回执能找到正确对端
             db.exec("UPDATE purses SET peer=? WHERE peer=?", liveId, oldPeer);
@@ -620,10 +641,19 @@ public final class YuelRepo {
                 }
                 String cid = j.optString("conv", "");
                 String name = j.optString("name", "YUEL 用户");
+                String cname = j.optString("cname", "");
+                if (cname.isEmpty()) cname = name;
                 int kind = j.optInt("ckind", 0);
-                YuelModels.Conv cv = conv(cid);
-                if (cv == null || (cv.kind == 0 && !from.equals(cv.peerId)))
-                    cid = ensureConv(cid, name, kind, from);
+                // 3.11.0 网络消息绝不落进本机账本会话：conv 为 u_ 前缀或空时，
+                // 按真实对端 id 找/建聊天会话；已有会话若 peer_id 是 u_ 也视为污染，重建。
+                if (isLocalConv(cid)) {
+                    cid = findOrCreateConv(from, cname, 0);
+                } else {
+                    YuelModels.Conv cv = conv(cid);
+                    if (cv == null || isLocalConv(cv.peerId)
+                            || (cv.kind == 0 && !from.equals(cv.peerId)))
+                        cid = ensureConv(cid, cname, kind, from);
+                }
                 int mtype = j.optInt("type", 0);
                 String stored = plain, summary = summaryFor(mtype, plain);
                 if (mtype == 1 || mtype == 2 || mtype == 3) {
@@ -697,7 +727,7 @@ public final class YuelRepo {
 
     /** 收到对端会话标识但本地没有时，按对端声明的类型重建同一个 conv id */
     public String ensureConv(String cid, String name, int kind, String peerId) {
-        if (cid == null || cid.isEmpty()) return findOrCreateConv(peerId, name, kind);
+        if (isLocalConv(cid)) return findOrCreateConv(peerId, name, kind);
         YuelModels.Conv cv = conv(cid);
         if (cv != null) return cv.id;
         ContentValues v = new ContentValues();
@@ -822,8 +852,11 @@ public final class YuelRepo {
         return true;
     }
     public void switchAccount(String id) {
+        if (id == null || id.isEmpty()) return;
         db.exec("UPDATE accounts SET active=0");
         db.exec("UPDATE accounts SET active=1 WHERE id=?", id);
+        // 3.11.0 只有用户主动切换账号才改变网络身份，覆盖升级绝不自动换
+        setSetting("yuel_id", id);
         setSetting("nickname", selfName());
         YuelTransport.get().sendHello(true, null);
         YuelBus.get().post("account");

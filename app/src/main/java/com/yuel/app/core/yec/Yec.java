@@ -142,6 +142,13 @@ public final class Yec {
         n = check(fail, n, "双向画面帧路由契约",
                 com.yuel.app.net.YuelCall.get().status().contains("画面帧")
                 && com.yuel.app.net.YuelCall.MEDIA_TCP_PORT == 19880);
+        n = check(fail, n, "安装级唯一身份契约",
+                com.yuel.app.data.YuelDb.VER == 13
+                && com.yuel.app.data.YuelRepo.get(c).selfId().startsWith("y_")
+                && com.yuel.app.data.YuelDb.get(c).stableId().length() == 18);
+        n = check(fail, n, "本机账本会话隔离契约",
+                com.yuel.app.data.YuelRepo.get(c).status().contains("待发媒体")
+                && com.yuel.app.net.YuelTransport.get().status().contains("3.11.0"));
         n = check(fail, n, "收款回执消息契约",
                 com.yuel.app.net.YuelCall.selfTest()
                 && com.yuel.app.data.YuelRepo.get(c).status().contains("加密覆盖"));

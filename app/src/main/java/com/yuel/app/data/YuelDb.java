@@ -6,6 +6,8 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
+import com.yuel.app.core.yec.YecKeyVault;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -14,7 +16,7 @@ import java.util.UUID;
 public final class YuelDb extends SQLiteOpenHelper {
     private static final String PURSE_SQL = "CREATE TABLE purses(tid TEXT PRIMARY KEY, direction TEXT, amt REAL, note TEXT, gift INTEGER, peer TEXT, conv TEXT, mid TEXT, ts INTEGER, expire INTEGER, state TEXT, claim_ts INTEGER)";
     public static final String NAME = "yuel.db";
-    public static final int VER = 12;
+    public static final int VER = 13;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -22,7 +24,11 @@ public final class YuelDb extends SQLiteOpenHelper {
         return I;
     }
 
-    private YuelDb(Context c) { super(c, NAME, null, VER); }
+    private final Context ctx;
+    private YuelDb(Context c) { super(c, NAME, null, VER); ctx = c.getApplicationContext(); }
+    /** 3.11.0 唯一身份源：安装级固定 salt（SharedPreferences）派生，覆盖升级/备份恢复都不变。
+     *  此前 yuel_salt 是 onCreate 里随机 UUID 存 SQLite，DB 一重建 id 就换，对端看到「新账号」。 */
+    public String stableId() { return "y_" + YecKeyVault.identity(ctx); }
 
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE conversations(id TEXT PRIMARY KEY, name TEXT, summary TEXT, time TEXT, avatar INTEGER, badge INTEGER, pinned INTEGER, kind INTEGER, peer_id TEXT, updated INTEGER)");
@@ -42,6 +48,40 @@ public final class YuelDb extends SQLiteOpenHelper {
         seed(d);
     }
     @Override public void onUpgrade(SQLiteDatabase d, int a, int b) {
+        if (a < 13) {
+            // 3.11.0 身份归一 + 会话串台清理
+            final String sid = stableId();
+            try {
+                Cursor cu = d.rawQuery("SELECT id,name,avatar,ts FROM accounts WHERE active=1 LIMIT 1", null);
+                String cur = "", nm = "林囚宇"; int av = 0; long ts = System.currentTimeMillis();
+                try { if (cu.moveToFirst()) { cur=cu.getString(0); nm=cu.getString(1); av=cu.getInt(2); ts=cu.getLong(3); } }
+                finally { cu.close(); }
+                if (!sid.equals(cur)) {
+                    // 账号行换到稳定 id，昵称/头像/时间原样保留；旧 id 行删除，避免多账号列表出现幽灵账号
+                    d.delete("accounts", "id=?", new String[]{sid});
+                    if (!cur.isEmpty()) d.delete("accounts", "id=?", new String[]{cur});
+                    ContentValues v = new ContentValues();
+                    v.put("id", sid); v.put("name", nm == null ? "林囚宇" : nm);
+                    v.put("avatar", av); v.put("active", 1); v.put("ts", ts);
+                    d.insertWithOnConflict("accounts", null, v, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE);
+                    // 会话与单据里指向旧本机 id 的引用同步（极少见，但避免自指）
+                    if (!cur.isEmpty()) {
+                        d.execSQL("UPDATE conversations SET peer_id=? WHERE peer_id=?", new Object[]{sid, cur});
+                        d.execSQL("UPDATE purses SET peer=? WHERE peer=?", new Object[]{sid, cur});
+                    }
+                }
+                setRaw(d, "yuel_id", sid);
+                setRaw(d, "yuel_salt", sid.substring(2));
+            } catch (Throwable ignored) {}
+            // u_wallet 是硬编码的本地账本会话，两台设备 id 相同。此前 sendEx 会把该 conv 原样
+            // 发到网络，对端 ensureConv 直接命中自己的 u_wallet，好友消息被塞进「收付款记录」。
+            // 清掉被串台污染的网络消息（local=0），只保留本机账本记录。
+            try {
+                d.execSQL("DELETE FROM messages WHERE conv_id IN "
+                        + "(SELECT id FROM conversations WHERE peer_id='u_wallet') AND local=0");
+                d.execSQL("UPDATE conversations SET badge=0 WHERE peer_id='u_wallet'");
+            } catch (Throwable ignored) {}
+        }
         if (a < 12) {
             // 3.9.0 身份漂移修复：覆盖升级/备份恢复后 accounts 可能与安装级 yuel_id 不一致，
             // 导致 selfId 变化、对端把本机当新好友、旧会话显示「等待对方上线」、名字全变。
@@ -154,7 +194,7 @@ public final class YuelDb extends SQLiteOpenHelper {
     private void seed(SQLiteDatabase d) {
         long now = System.currentTimeMillis();
         // 2.2.0：不再写入任何演示会话/联系人/频道/消息/动态，全部由真实操作产生
-        setRaw(d, "yuel_salt", java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+        setRaw(d, "yuel_salt", stableId().substring(2));
         setRaw(d, "night", "0");
         setRaw(d, "icon", "default");
         setRaw(d, "status", "在线");
@@ -163,7 +203,7 @@ public final class YuelDb extends SQLiteOpenHelper {
         setRaw(d, "avatar", "0");
         setRaw(d, "signature", "");
         // 初始真实账号：安装级身份派生
-        String aid = "y_" + identitySeed(d);
+        String aid = stableId();
         setRaw(d, "nickname", "林囚宇");
         setRaw(d, "yuel_id", aid);
         ContentValues ac = new ContentValues();
@@ -179,6 +219,7 @@ public final class YuelDb extends SQLiteOpenHelper {
         try { if (c.moveToFirst()) salt = c.getString(0); } finally { c.close(); }
         return salt.length() >= 16 ? salt.substring(0, 16) : "0000000000000000";
     }
+    public String stableIdHex() { return stableId().substring(2); }
     private static void setRaw(SQLiteDatabase d, String k, String v) {
         ContentValues c = new ContentValues(); c.put("k", k); c.put("v", v);
         d.insertWithOnConflict("settings", null, c, SQLiteDatabase.CONFLICT_REPLACE);

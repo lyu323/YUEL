@@ -48,6 +48,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     private java.io.File voiceFile;
     private long voiceStart = 0;
     private volatile boolean voiceStopOk = false;
+    /** 3.11.0 本机账本/系统会话：只读，不发网络消息，避免跨设备串台 */
+    private boolean localConv = false;
     private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
@@ -70,10 +72,16 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         msgList = findViewById(R.id.msg_list);
         scroll = findViewById(R.id.msg_scroll);
         input = findViewById(R.id.input);
+        localConv = convId.startsWith("u_") || (c != null && c.peerId != null && c.peerId.startsWith("u_"));
+        if (localConv) {
+            input.setHint("本机账本会话 · 仅记录，不能发消息");
+            state.setText("本机账本 · 与好友聊天请回到会话列表");
+        }
         findViewById(R.id.btn_send).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String s = input.getText().toString().trim();
                 if (s.isEmpty()) { toast("输入点内容吧"); return; }
+                if (localConv) { toast("这是本机账本会话，请回到与好友的聊天页再发消息"); return; }
                 boolean ok = YuelRepo.get(ChatActivity.this).sendText(convId, s);
                 if (!ok) { toast("YEC 封装/发送失败，已拒绝"); return; }
                 input.setText("");
@@ -141,7 +149,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
 
     /** 顶部状态：按局域网对端/联系人在线状态真实显示 */
     private void updateState() {
-        if (state == null) return;
+        if (state == null || localConv) return; // 3.11.0 本机账本会话固定提示，不被在线状态覆盖
         YuelRepo r = YuelRepo.get(this);
         YuelModels.Conv cv = r.conv(convId);
         String pid = cv == null ? "" : (cv.peerId == null ? "" : cv.peerId);
@@ -357,6 +365,10 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     /** 面板动作统一入口：全部触发真实系统能力或真实到账/位置/媒体协议 */
     private void attachAction(String label) {
         closePlus();
+        if (localConv && !"设置".equals(label) && !"扫一扫".equals(label) && !"收款码".equals(label)
+                && !"名片".equals(label) && !"收藏".equals(label) && !"卡包".equals(label)) {
+            toast("这是本机账本会话，请回到与好友的聊天页再使用"); return;
+        }
         if ("相册".equals(label)) { pickImage(); return; }
         if ("拍摄".equals(label)) { takePhoto(); return; }
         if ("文件".equals(label)) { pickFile(); return; }
