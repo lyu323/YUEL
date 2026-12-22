@@ -150,7 +150,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                 ? "在线 · " + (hit.status == null || hit.status.isEmpty() ? "局域网可达" : hit.status)
                         + (hit.city == null || hit.city.isEmpty() ? "" : " · " + hit.city)
                 : cv != null && cv.kind == 2 ? "频道广播中" : "等待对方上线");
-        state.setTextColor(found ? 0xFF07C160 : UiKit.sub());
+        state.setTextColor(hit != null ? 0xFF07C160 : UiKit.sub());
     }
 
     private final android.os.Handler tickHandler = new android.os.Handler(android.os.Looper.getMainLooper());
