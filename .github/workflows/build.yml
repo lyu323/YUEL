@@ -86,8 +86,8 @@ jobs:
                 'raw.githubusercontent.com/lyu323/YUEL/main/version.json','下载更新',
                 'PRAGMA table_info(messages)','余额不足，请先到钱包充值','检查更新',
                 'Lcom/yuel/app/net/YuelCallActionReceiver;','com.yuel.app.action.CALL_ACCEPT',
-                'USE_FULL_SCREEN_INTENT','INVITE_TIMEOUT_MS','链路详情 ›','更多功能','yuel_lan_call',
-                'com.yuel.app.action.CALL_REJECT','媒体通道不可达','来电守护','更多功能']
+                'USE_FULL_SCREEN_INTENT','INVITE_TIMEOUT_MS','链路详情 ›','yuel_lan_call',
+                'com.yuel.app.action.CALL_REJECT','媒体通道不可达','来电守护','已重呼','取消呼叫']
           for k in keys:
               assert k.encode() in d, 'dex 缺常量: '+k
           # AGP 8 默认短化资源路径（res/-B.png 等），按 PNG IHDR 尺寸核验 5 套密度图标
