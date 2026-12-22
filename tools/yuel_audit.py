@@ -401,6 +401,11 @@ chk('护栏 V3 位图兜底', 'guardBitmap(' in yec['YecStabilityGuard'] and 'bi
 chk('YU盾 报告覆盖 2.6.0 真实系统', '真实文件系统' in yus['YuShield'] and 'guardBitmap' in yus['YuShield'])
 chk('媒体与通讯录权限', all(x in man for x in ['READ_MEDIA_VIDEO','READ_MEDIA_AUDIO','READ_CONTACTS']))
 
+# 15) 双链路补发增强
+chk('对端上线即补发未送达', 'retryUndelivered(); } catch (Throwable ignored)' in data['YuelRepo']
+    and 'j.optInt("reply", 0) == 1 || bt' in data['YuelRepo'])
+chk('未送达补发窗口 24h', '24 * 60 * 60 * 1000L' in data['YuelRepo'])
+
 print('== YUEL 2.6.0 静态审计 ==')
 print('检查 %d 项 · 失败 %d' % (ok_n, len(fail)))
 if fail:

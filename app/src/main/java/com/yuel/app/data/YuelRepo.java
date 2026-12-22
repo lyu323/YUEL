@@ -145,7 +145,7 @@ public final class YuelRepo {
     /** 未确认送达的包按 3s 周期幂等重发；序号写在密文里，对端防重放窗口自动去重 */
     public synchronized int retryUndelivered() {
         if (c == null) return 0;
-        long since = System.currentTimeMillis() - 10 * 60 * 1000L;
+        long since = System.currentTimeMillis() - 24 * 60 * 60 * 1000L; // 双链路互为冗余：一天内掉线消息仍可补达
         android.database.Cursor cu = db.undelivered(since);
         int n = 0;
         java.util.List<String> packets = new java.util.ArrayList<>();
@@ -215,6 +215,8 @@ public final class YuelRepo {
                 v.put("ip", effIp); v.put("last_seen", System.currentTimeMillis());
                 db.put("peers", v);
                 if (j.optInt("reply", 0) == 1 && !bt) YuelTransport.get().sendHello(false, ip);
+                // 对端上线（WiFi 或蓝牙链路）立即补发未确认送达的包，不必等 3s 周期
+                if (j.optInt("reply", 0) == 1 || bt) { try { retryUndelivered(); } catch (Throwable ignored) {} }
                 YuelBus.get().post("peer");
                 return;
             }
