@@ -12,7 +12,7 @@ import com.yuel.app.net.YuelService;
 import com.yuel.app.net.YuelTransport;
 import com.yuel.app.ui.UiKit;
 
-/** YUEL 2.9.0 Application：两个核心系统 + 真实数据层 + 真实局域网传输串行启动。 */
+/** YUEL 2.9.1 Application：两个核心系统 + 真实数据层 + 真实局域网传输串行启动。 */
 public final class YuelApp extends Application {
     @Override public void onCreate() {
         super.onCreate();

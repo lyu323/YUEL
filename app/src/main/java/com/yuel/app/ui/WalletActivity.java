@@ -221,26 +221,43 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
                 }
             }).setNegativeButton("取消", null).show();
     }
-    /** 转账 / 红包：真实写本地账本 + 收付款记录会话 */
+    /** 转账 / 红包：先选真实对端会话，再本机扣款 + 加密到账包，对端收到即自动入账；
+     *  没有可选对端时明确拒绝扣款，杜绝"扣了钱对方没到账"。 */
     private void moneyDialog(final String title, final String prefix) {
+        final YuelRepo r = YuelRepo.get(this);
+        final java.util.List<YuelModels.Conv> cs = new java.util.ArrayList<>();
+        for (YuelModels.Conv cv : r.db().convs(0))
+            if (cv.kind == 0 && cv.peerId != null && !cv.peerId.isEmpty()
+                    && !cv.peerId.startsWith("u_")) cs.add(cv);
+        if (cs.isEmpty()) { toast("暂无聊天对端，请先在聊天页向对方" + title); return; }
+        String[] names = new String[cs.size()];
+        for (int i = 0; i < cs.size(); i++) names[i] = cs.get(i).name;
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(title + "给谁")
+            .setSingleChoiceItems(names, 0, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    d.dismiss(); amountDialog(title, prefix, cs.get(w).id);
+                }
+            }).setNegativeButton("取消", null).show();
+    }
+    private void amountDialog(final String title, final String prefix, final String convId) {
         LinearLayout wrap = new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(dd(18), dd(8), dd(18), 0);
         LinearLayout ar = inputRow(); ar.addView(UiKit.text(this, "¥", 17, BRAND, true));
         final EditText amt = field("金额", true); ar.addView(amt); wrap.addView(ar);
         LinearLayout nr = inputRow(); nr.addView(UiKit.text(this, "✎", 15, UiKit.sub(), false));
-        final EditText note = field("对象 / 备注", false); nr.addView(note); wrap.addView(nr);
+        final EditText note = field("备注", false); nr.addView(note); wrap.addView(nr);
         new androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(title + "（本地账本记账，不产生真实资金）")
+            .setTitle(title + "（本机扣款，对端收到后自动到账）")
             .setView(wrap).setPositiveButton("确认", new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
                     double a = parse(amt.getText().toString());
                     if (a <= 0) { toast("请输入有效金额"); return; }
                     String n = note.getText().toString().trim();
-                    YuelRepo r = YuelRepo.get(WalletActivity.this);
-                    r.pay(prefix + (n.isEmpty() ? "未备注" : n), a, n);
-                    r.insertLocalMessage(r.findOrCreateConv("u_wallet", "收付款记录", 0),
-                            title + " ¥" + a + (n.isEmpty() ? "" : "（" + n + "）"), 0);
-                    toast(title + " ¥" + a + " 已记入本地账本"); render();
+                    boolean gift = prefix.startsWith("红包") || prefix.startsWith("礼物");
+                    boolean ok = YuelRepo.get(WalletActivity.this).transfer(convId, a, n, gift);
+                    toast(ok ? title + " ¥" + a + " 已扣款并发送，对端收到后自动到账"
+                            : "发送失败，未扣款");
+                    render();
                 }
             }).setNegativeButton("取消", null).show();
     }

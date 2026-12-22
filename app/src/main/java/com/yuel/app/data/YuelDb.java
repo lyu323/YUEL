@@ -13,7 +13,7 @@ import java.util.UUID;
 /** YUEL 2.0.0 真实持久化：7 张 SQLite 表 + 首次启动落库初始数据。 */
 public final class YuelDb extends SQLiteOpenHelper {
     public static final String NAME = "yuel.db";
-    public static final int VER = 5;
+    public static final int VER = 6;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -35,6 +35,8 @@ public final class YuelDb extends SQLiteOpenHelper {
         d.execSQL("CREATE TABLE cards(id TEXT PRIMARY KEY, title TEXT, no TEXT, note TEXT, ts INTEGER)");
         d.execSQL("CREATE TABLE accounts(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, active INTEGER, ts INTEGER)");
         d.execSQL("CREATE TABLE scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
+        d.execSQL("CREATE TABLE inbox(key TEXT PRIMARY KEY, path TEXT, ts INTEGER)");
+        d.execSQL("CREATE TABLE transfers(tid TEXT PRIMARY KEY, ts INTEGER)");
         seed(d);
     }
     @Override public void onUpgrade(SQLiteDatabase d, int a, int b) {
@@ -68,6 +70,11 @@ public final class YuelDb extends SQLiteOpenHelper {
             try { d.execSQL("ALTER TABLE messages ADD COLUMN packet TEXT"); } catch (Exception ignored) {}
             try { d.execSQL("ALTER TABLE messages ADD COLUMN attempts INTEGER DEFAULT 0"); } catch (Exception ignored) {}
             d.execSQL("CREATE TABLE IF NOT EXISTS scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
+        }
+        if (a < 6) {
+            // 2.9.1：真实媒体跨设备落盘绑定 + 转账到账幂等
+            d.execSQL("CREATE TABLE IF NOT EXISTS inbox(key TEXT PRIMARY KEY, path TEXT, ts INTEGER)");
+            d.execSQL("CREATE TABLE IF NOT EXISTS transfers(tid TEXT PRIMARY KEY, ts INTEGER)");
         }
         if (a < 5) {
             // 2.9.0：退避时间戳，补发不再因固定 attempts 上限被永久丢弃
@@ -249,6 +256,67 @@ public final class YuelDb extends SQLiteOpenHelper {
         try { if (c.moveToFirst()) hit = c.getInt(0) > 0; } finally { c.close(); }
         return hit;
     }
+    // ---------- 2.9.1 媒体收件箱：文件先到/消息后到都能绑定真实本地路径 ----------
+    public synchronized void putInbox(String key, String path) {
+        ContentValues v = new ContentValues();
+        v.put("key", key); v.put("path", path); v.put("ts", System.currentTimeMillis());
+        put("inbox", v);
+    }
+    public synchronized String inboxPath(String key) {
+        Cursor c = raw("SELECT path FROM inbox WHERE key=?", new String[]{key});
+        String p = null;
+        try { if (c.moveToFirst()) p = c.getString(0); } finally { c.close(); }
+        return p;
+    }
+    /** 文件后到：把已插入的索引消息 body 补上真实本地路径，触发重绘即可显示真图 */
+    public synchronized boolean bindMediaBody(String key, String path) {
+        Cursor c = raw("SELECT id,body FROM messages WHERE mine=0 AND body LIKE ?",
+                new String[]{"YUELF|" + key + "|%"});
+        String id = null, body = null;
+        try { if (c.moveToFirst()) { id = c.getString(0); body = c.getString(1); } }
+        finally { c.close(); }
+        if (id == null) return false;
+        if (body != null && body.endsWith("|" + path)) return false;
+        // 去掉旧的第 4 段（路径），统一重新拼接
+        String[] seg = body.split("\|", 4);
+        String base = "YUELF|" + key + "|" + (seg.length > 2 ? seg[2] : "媒体文件");
+        exec("UPDATE messages SET body=? WHERE id=?", base + "|" + path, id);
+        return true;
+    }
+    /** 转账幂等：同一 tid 只入账一次（防重放窗口之外再兜一层） */
+    public synchronized boolean recordTransfer(String tid) {
+        if (tid == null || tid.isEmpty()) return false;
+        Cursor c = raw("SELECT COUNT(*) FROM transfers WHERE tid=?", new String[]{tid});
+        boolean exists = false;
+        try { if (c.moveToFirst()) exists = c.getInt(0) > 0; } finally { c.close(); }
+        if (exists) return false;
+        ContentValues v = new ContentValues();
+        v.put("tid", tid); v.put("ts", System.currentTimeMillis());
+        getWritableDatabase().insert("transfers", null, v);
+        return true;
+    }
+    public synchronized int transferCount() {
+        Cursor c = raw("SELECT COUNT(*) FROM transfers", null);
+        int n = 0; try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
+        return n;
+    }
+    public synchronized int inboxCount() {
+        Cursor c = raw("SELECT COUNT(*) FROM inbox", null);
+        int n = 0; try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
+        return n;
+    }
+    /** 供 YEC 自检：不污染真实数据的收件箱/转账幂等往返 */
+    public synchronized boolean mediaSelfTest() {
+        String k = "selftest_" + newId();
+        putInbox(k, "/selftest/path");
+        boolean ok = "/selftest/path".equals(inboxPath(k));
+        exec("DELETE FROM inbox WHERE key=?", k);
+        String t = "selftest_" + newId();
+        ok = ok && recordTransfer(t) && !recordTransfer(t);
+        exec("DELETE FROM transfers WHERE tid=?", t);
+        return ok;
+    }
+
     public synchronized Cursor scans() {
         return raw("SELECT content,kind,result,ts FROM scans ORDER BY ts DESC LIMIT 50", null);
     }

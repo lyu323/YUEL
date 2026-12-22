@@ -215,6 +215,7 @@ public final class UiKit {
             int bar = path.lastIndexOf('|');
             if (bar >= 0) path = path.substring(bar + 1).trim();
             android.graphics.Bitmap bm = com.yuel.app.core.yec.YecStabilityGuard.guardBitmap(path, dp(c, 420));
+            String disp = mediaDisplay(s);
             if (bm != null) {
                 ImageView im = new ImageView(c);
                 im.setImageBitmap(bm); im.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -222,10 +223,15 @@ public final class UiKit {
                 im.setBackground(bg);
                 holder.addView(im, new LinearLayout.LayoutParams(dp(c, 170), dp(c, 170)));
             } else {
-                holder.addView(textBubble(c, mine, "🖼 图片消息"));
+                TextView ph = textBubble(c, mine, "🖼 " + disp + "\n（文件传输中或本机无此文件）");
+                holder.addView(ph);
             }
         } else if (type == 3) {
-            holder.addView(textBubble(c, mine, "📎 " + (s == null ? "文件" : s)));
+            holder.addView(mediaCard(c, mine, s));
+        } else if (type == 4) {
+            holder.addView(locationCard(c, mine, s));
+        } else if (type == 5 || type == 6) {
+            holder.addView(transferCard(c, mine, s, type == 6));
         } else if (type == 2) {
             LinearLayout v = new LinearLayout(c);
             v.setOrientation(LinearLayout.HORIZONTAL); v.setGravity(Gravity.CENTER_VERTICAL);
@@ -272,6 +278,113 @@ public final class UiKit {
         }
         return wrap;
     }
+    /** body 形如 YUELF|key|display|path；最后一段是真实本地路径 */
+    private static String mediaPath(String s) {
+        if (s == null) return "";
+        int bar = s.lastIndexOf('|');
+        return bar >= 0 ? s.substring(bar + 1).trim() : "";
+    }
+    private static String mediaDisplay(String s) {
+        if (s == null) return "媒体文件";
+        String[] p = s.split("\\|", 4);
+        return p.length > 2 ? p[2] : "媒体文件";
+    }
+    private static String mimeOf(String name) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        if (n.endsWith(".mp4") || n.endsWith(".mkv") || n.endsWith(".mov") || n.endsWith(".3gp")) return "video/*";
+        if (n.endsWith(".mp3") || n.endsWith(".m4a") || n.endsWith(".aac") || n.endsWith(".wav")) return "audio/*";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp")) return "image/*";
+        if (n.endsWith(".pdf")) return "application/pdf";
+        if (n.endsWith(".txt") || n.endsWith(".log")) return "text/plain";
+        return "*/*";
+    }
+    /** 用 FileProvider 把真实收到的文件交给系统 App 打开（视频/音频/文档都可用） */
+    private static void openFile(Context c, String path, String name) {
+        if (path == null || path.isEmpty() || !new java.io.File(path).exists()) return;
+        try {
+            android.net.Uri u = androidx.core.content.FileProvider.getUriForFile(
+                    c, "com.yuel.yuel.fileprovider", new java.io.File(path));
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+            i.setDataAndType(u, mimeOf(name));
+            i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        } catch (Throwable ignored) {}
+    }
+    private static LinearLayout mediaCard(Context c, boolean mine, String s) {
+        final String path = mediaPath(s), name = mediaDisplay(s);
+        LinearLayout v = new LinearLayout(c);
+        v.setOrientation(LinearLayout.HORIZONTAL); v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setBackground(YuelDress.bubble(c, mine, 16));
+        v.setPadding(dp(c, 13), dp(c, 11), dp(c, 13), dp(c, 11));
+        TextView ic = text(c, "📎", 22, YuelDress.bubbleText(c, mine), false);
+        v.addView(ic);
+        LinearLayout mid = new LinearLayout(c); mid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+        mp.leftMargin = dp(c, 10); mid.setLayoutParams(mp);
+        mid.addView(text(c, name, 14, YuelDress.bubbleText(c, mine), true));
+        java.io.File f = new java.io.File(path);
+        String sub = f.exists() ? (path.isEmpty() ? "" : String.format(java.util.Locale.CHINA,
+                "%.1f KB · 点击打开", f.length() / 1024.0)) : "文件传输中…";
+        mid.addView(text(c, sub, 11, YuelDress.bubbleText(c, mine), false));
+        v.addView(mid);
+        if (f.exists()) v.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { openFile(c, path, name); }
+        });
+        return v;
+    }
+    /** 位置卡片：真实经纬度 + 精度，点击交给系统地图 App */
+    private static LinearLayout locationCard(Context c, boolean mine, String s) {
+        double lat = 0, lng = 0, acc = 0;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(s == null ? "" : s);
+            lat = o.optDouble("lat", 0); lng = o.optDouble("lng", 0); acc = o.optDouble("acc", 0);
+        } catch (Exception ignored) {}
+        final double fl = lat, fg = lng;
+        LinearLayout v = new LinearLayout(c); v.setOrientation(LinearLayout.VERTICAL);
+        v.setBackground(YuelDress.bubble(c, mine, 16));
+        v.setPadding(dp(c, 13), dp(c, 11), dp(c, 13), dp(c, 11));
+        v.addView(text(c, "📍 位置", 13, YuelDress.bubbleText(c, mine), true));
+        TextView t = text(c, String.format(java.util.Locale.CHINA, "%.6f, %.6f", lat, lng)
+                + "\n精度 " + (int) acc + "m · 点击用地图打开", 12,
+                YuelDress.bubbleText(c, mine), false);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.topMargin = dp(c, 5); t.setLayoutParams(tp); v.addView(t);
+        t.setMaxWidth(dp(c, 230));
+        v.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                try {
+                    android.content.Intent i = new android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("geo:" + fl + "," + fg + "?z=16"));
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    c.startActivity(i);
+                } catch (Throwable ignored) {}
+            }
+        });
+        return v;
+    }
+    /** 转账/红包卡片：显示真实金额与备注，与本地账本一致 */
+    private static LinearLayout transferCard(Context c, boolean mine, String s, boolean gift) {
+        double amt = 0; String note = "", from = "";
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(s == null ? "" : s);
+            amt = o.optDouble("amt", 0); note = o.optString("note", ""); from = o.optString("from", "");
+        } catch (Exception ignored) {}
+        LinearLayout v = new LinearLayout(c); v.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColors(new int[]{0xFFFFB84D, 0xFFF08A2E}); gd.setCornerRadius(dp(c, 16));
+        v.setBackground(gd); v.setPadding(dp(c, 15), dp(c, 12), dp(c, 15), dp(c, 12));
+        v.addView(text(c, gift ? "🧧 红包" : "💸 转账", 13, 0xFFFFFFFF, true));
+        TextView money = text(c, "¥ " + String.format(java.util.Locale.CHINA, "%.2f", amt),
+                22, 0xFFFFFFFF, true);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
+        mp.topMargin = dp(c, 6); money.setLayoutParams(mp); v.addView(money);
+        v.addView(text(c, (note.isEmpty() ? "无备注" : note)
+                + (from.isEmpty() ? "" : " · " + from), 11, 0xEEFFFFFF, false));
+        return v;
+    }
+
     private static TextView textBubble(Context c, boolean mine, String s) {
         TextView t = text(c, s, 15, YuelDress.bubbleText(c, mine), false);
         t.setBackground(YuelDress.bubble(c, mine, 16));

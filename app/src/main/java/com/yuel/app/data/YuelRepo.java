@@ -121,7 +121,7 @@ public final class YuelRepo {
         String body = YecStabilityGuard.limitText(text.trim());
         long ts = System.currentTimeMillis();
         String mid = insertMessage(convId, selfId(), selfName(), body, ts, 1, type);
-        touchConv(convId, type == 1 ? "[图片] " + body : type == 3 ? "[文件] " + body : body, 0);
+        touchConv(convId, summaryFor(type, body), 0);
         String token = YecCrypto.sealLan(c, "msg", selfId(), "broadcast", body);
         if (token == null) return false;
         try {
@@ -140,6 +140,100 @@ public final class YuelRepo {
         } catch (Exception e) { return false; }
         YuelBus.get().post("message");
         return true;
+    }
+
+    /** 聊天列表摘要：结构化消息不把 JSON/索引串直接暴露出来 */
+    private String summaryFor(int type, String body) {
+        if (type == 1) return "[图片] " + mediaDisplay(body);
+        if (type == 3) return "[文件] " + mediaDisplay(body);
+        if (type == 4) return "[位置] " + locationBrief(body);
+        if (type == 5) return "[转账] ¥" + jsonDouble(body, "amt", 0);
+        if (type == 6) return "[红包] ¥" + jsonDouble(body, "amt", 0);
+        return body;
+    }
+    private String mediaDisplay(String body) {
+        String[] p = (body == null ? "" : body).split("\\|", 4);
+        return p.length > 2 ? p[2] : "媒体文件";
+    }
+    private double jsonDouble(String j, String k, double d) {
+        try { return new JSONObject(j).optDouble(k, d); } catch (Exception e) { return d; }
+    }
+    private String locationBrief(String j) {
+        try {
+            JSONObject o = new JSONObject(j);
+            return String.format(java.util.Locale.CHINA, "%.5f, %.5f",
+                    o.optDouble("lat", 0), o.optDouble("lng", 0));
+        } catch (Exception e) { return "位置"; }
+    }
+
+    // ---------- 2.9.1 真实媒体：私有目录文件 + TCP 字节流 + YEC 索引消息（ack/补发/防重放全继承） ----------
+    /** 发送图片/视频/文件：真实字节经 TCP 到对端，索引消息走 YEC 加密链路。
+     *  对端按 key 绑定收件箱里的真实本地路径，不再是"对端没有这个绝对路径"的占位图。 */
+    public boolean sendMedia(String convId, java.io.File file, int kind, String display) {
+        if (file == null || !file.exists() || file.length() <= 0) return false;
+        String key = "f_" + YuelDb.newId();
+        String name = (display == null || display.isEmpty()) ? file.getName() : display;
+        name = name.replace('|', '_').replace('/', '_');
+        // 本机消息 body 带真实本地路径，UiKit 直接解码出真实缩略图
+        String localBody = "YUELF|" + key + "|" + name + "|" + file.getAbsolutePath();
+        String mid = insertMessage(convId, selfId(), selfName(), localBody,
+                System.currentTimeMillis(), 1, kind);
+        touchConv(convId, kind == 1 ? "[图片] " + name : "[文件] " + name, 0);
+        // 索引消息（不含本机路径）走加密链路，保证送达状态与离线补发
+        String index = "YUELF|" + key + "|" + name;
+        String token = YecCrypto.sealLan(c, "msg", selfId(), "broadcast", index);
+        if (token == null) return false;
+        try {
+            JSONObject j = new JSONObject();
+            j.put("t", "msg"); j.put("id", "p" + YuelDb.newId());
+            j.put("from", selfId()); j.put("name", selfName());
+            j.put("conv", convId); j.put("c", token);
+            j.put("ts", System.currentTimeMillis()); j.put("type", kind); j.put("pid", mid);
+            YuelModels.Conv cv = conv(convId);
+            j.put("ckind", cv == null ? 0 : cv.kind);
+            j.put("cname", cv == null ? selfName() : cv.name);
+            db.savePacket(mid, j.toString());
+            YuelTransport.get().send(j.toString());
+        } catch (Exception e) { return false; }
+        // wireName: YUELF|key|conv|kind|display —— 接收端据此落库，不依赖发送方路径
+        String wire = "YUELF|" + key + "|" + convId + "|" + kind + "|" + name;
+        YuelTransport.get().sendMediaFile(file, wire);
+        YuelBus.get().post("message");
+        return true;
+    }
+    /** 结构化位置：真实经纬度 + 精度，对端渲染成可打开地图的位置卡片 */
+    public boolean sendLocationMsg(String convId, double lat, double lng, float acc) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("lat", lat); o.put("lng", lng); o.put("acc", (double) acc);
+            return send(convId, o.toString(), 4);
+        } catch (Exception e) { return false; }
+    }
+    /** 真实转账/红包：本机扣款 + 加密链路发结构化到账包，对端收到即入账（同 tid 幂等） */
+    public boolean transfer(String convId, double amount, String note, boolean gift) {
+        if (amount <= 0) return false;
+        String n = note == null ? "" : note.trim();
+        String tid = "t_" + YuelDb.newId();
+        String tag = gift ? "红包 · " : "转账 · ";
+        pay(tag + (n.isEmpty() ? "未备注" : n), amount, n + "｜tid=" + tid);
+        insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                (gift ? "发红包" : "转账") + " ¥" + amount + "（待对端接收）", 0);
+        try {
+            JSONObject o = new JSONObject();
+            o.put("tid", tid); o.put("amt", amount); o.put("note", n);
+            o.put("gift", gift ? 1 : 0); o.put("from", selfName());
+            boolean ok = send(convId, o.toString(), gift ? 6 : 5);
+            if (!ok) {
+                // 加密/链路失败绝不静默吞掉已扣的钱：记一笔真实退款流水
+                receive((gift ? "红包退回 · " : "转账退回 · ") + "发送失败", amount,
+                        "tid=" + tid + "｜原扣款已退回");
+            }
+            return ok;
+        } catch (Exception e) {
+            receive((gift ? "红包退回 · " : "转账退回 · ") + "发送失败", amount,
+                    "tid=" + tid + "｜原扣款已退回");
+            return false;
+        }
     }
 
     /** 2.9.0 送达契约：24h 内未确认包按 3s→10s→60s 指数退避持续补发，永不因固定次数上限丢失。
@@ -252,13 +346,40 @@ public final class YuelRepo {
                 YuelModels.Conv cv = conv(cid);
                 if (cv == null || (cv.kind == 0 && !from.equals(cv.peerId)))
                     cid = ensureConv(cid, name, kind, from);
-                insertMessage(cid, from, name, plain,
-                        j.optLong("ts", System.currentTimeMillis()), 0, j.optInt("type", 0));
+                int mtype = j.optInt("type", 0);
+                String stored = plain, summary = summaryFor(mtype, plain);
+                if (mtype == 1 || mtype == 3) {
+                    // 索引串 → 绑定收件箱里已落盘的真实文件；文件晚到时由 onFileReceived 回填
+                    String[] seg = plain.split("\\|", 4);
+                    String key = seg.length > 1 ? seg[1] : "";
+                    String disp = seg.length > 2 ? seg[2] : "媒体文件";
+                    String path = db.inboxPath(key);
+                    stored = "YUELF|" + key + "|" + disp + "|" + (path == null ? "" : path);
+                    summary = (mtype == 1 ? "[图片] " : "[文件] ") + disp;
+                } else if (mtype == 5 || mtype == 6) {
+                    // 对端真实到账：同一 tid 只入账一次，防重放窗口之外再兜幂等
+                    try {
+                        JSONObject o = new JSONObject(plain);
+                        String tid = o.optString("tid", "");
+                        double amt = o.optDouble("amt", 0);
+                        if (amt > 0 && db.recordTransfer(tid)) {
+                            boolean gift = o.optInt("gift", 0) == 1;
+                            String n = o.optString("note", "");
+                            receive((gift ? "红包收款 · " : "转账收款 · ") + name, amt,
+                                    n + "｜来自 " + name + "｜tid=" + tid);
+                            insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
+                                    "收到" + (gift ? "红包" : "转账") + " ¥" + amt
+                                            + "（来自 " + name + "）", 0);
+                        }
+                    } catch (Exception ignored) {}
+                }
+                insertMessage(cid, from, name, stored,
+                        j.optLong("ts", System.currentTimeMillis()), 0, mtype);
                 boolean open = cid.equals(activeConv());
-                touchConv(cid, plain, open ? 0 : 1);
+                touchConv(cid, summary, open ? 0 : 1);
                 if (open) clearBadge(cid);
                 if (!pid.isEmpty()) YuelTransport.get().sendAck(from, pid, ip);
-                com.yuel.app.net.YuelNotify.show(c, cid, name, plain);
+                com.yuel.app.net.YuelNotify.show(c, cid, name, summary);
                 YuelBus.get().post("message");
                 return;
             }
@@ -302,11 +423,37 @@ public final class YuelRepo {
     }
 
     public void onFileReceived(String display, String path, String ip) {
+        // 2.9.1 新协议：YUELF|key|conv|kind|name
+        if (display != null && display.startsWith("YUELF|")) {
+            String[] p = display.split("\\|", 6);
+            String key = p.length > 1 ? p[1] : "";
+            String cid = p.length > 2 ? p[2] : "";
+            int kind = 3; try { kind = Integer.parseInt(p.length > 3 ? p[3] : "3"); } catch (Exception ignored) {}
+            String nm = p.length > 4 ? p[4] : "媒体文件";
+            if (!key.isEmpty()) {
+                db.putInbox(key, path);
+                boolean bound = db.bindMediaBody(key, path); // 索引消息已到 → 立即回填真实路径
+                if (!cid.isEmpty() && conv(cid) != null)
+                    touchConv(cid, (kind == 1 ? "[图片] " : "[文件] ") + nm, 0);
+                YuelBus.get().post("message");
+                YuelBus.get().post("file");
+                // 通知由索引消息统一发，文件到达只做真实路径回填与重绘，避免重复提醒
+            }
+            return;
+        }
+        // 旧协议（TransferActivity 手动传文件）：按真实路径落库到文件传输助手
         String cid = findOrCreateConv("u_filehelper", "文件传输助手", 0);
-        insertMessage(cid, "peer", "局域网对端", display + " → " + path,
+        insertMessage(cid, "peer", "局域网对端", "📎 " + display + " | " + path,
                 System.currentTimeMillis(), 0, 3);
-        touchConv(cid, display, activeConv().equals(cid) ? 0 : 1);
+        touchConv(cid, "[文件] " + display, activeConv().equals(cid) ? 0 : 1);
+        YuelBus.get().post("message");
         YuelBus.get().post("file");
+    }
+    /** 业务闭环状态：供链路诊断与 YU盾 报告展示真实数据 */
+    public String status() {
+        return "待送达 " + db.pendingCount() + " 包 · 媒体收件箱 " + db.inboxCount()
+                + " 个 · 到账 " + db.transferCount() + " 笔 · 账本 " + walletCount()
+                + " 笔 · 余额 ¥" + String.format(java.util.Locale.CHINA, "%.2f", balance());
     }
 
     // ---------- 联系人 ----------

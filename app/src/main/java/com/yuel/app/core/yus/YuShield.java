@@ -59,12 +59,19 @@ public final class YuShield {
                 + "\n未送达包改为指数退避持续补发，24h 内不再因固定次数上限丢失，HELLO 定向立即补发"
                 + "\n子网定向广播 + 全通道单播；YEC 自检新增补发退避/二维码签名/装扮映射三项契约"
                 + "\n钱包按参考图重制且全部数字来自真实账本/卡包；二维码收款码带防篡改签名与扫码幂等"
-                + "\n个性装扮真正作用于聊天气泡、头像框与挂件，YU盾 报告新增系统与链路状态", safe);
+                + "\n个性装扮真正作用于聊天气泡、头像框与挂件，YU盾 报告新增系统与链路状态"
+                + "\n2.9.1 加号面板移到输入栏下方（微信式两页 2×4 网格）；图片/视频/文件改真实 TCP 字节流 + 索引消息绑定"
+                + "\n位置改结构化卡片可打开地图；转账/红包本机扣款同时发加密到账包，对端按 tid 幂等入账"
+                + "\nYEC 自检新增媒体绑定与转账幂等、业务闭环状态两项契约", safe);
         r.add("系统与链路守护", "前台服务 " + (com.yuel.app.net.YuelService.up() ? "已常驻" : "未启动")
                 + " · " + YuelTransport.get().status()
                 + "\n" + com.yuel.app.ui.YuelDress.status(c)
                 + "\n" + com.yuel.app.data.YuelStorage.status(c),
                 com.yuel.app.net.YuelService.up() ? safe : notice);
+        r.add("业务闭环守护", com.yuel.app.data.YuelRepo.get(c).status()
+                + "\n媒体已发 " + YuelTransport.get().mediaSent() + " 文件"
+                + "\n加号面板位于输入栏下方 · 图片/视频/文件 TCP 实传 · 位置/转账结构化到账",
+                safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -72,7 +79,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 13
+        return SIGNATURE.contains("1.0.0") && r.size() >= 14
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

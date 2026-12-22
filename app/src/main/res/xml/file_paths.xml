@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="yuel_images" path="yuel_images/"/>
     <files-path name="yuel_files" path="yuel_files/"/>
+    <files-path name="yuel_media" path="yuel_media/"/>
 </paths>

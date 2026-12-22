@@ -20,7 +20,7 @@ import java.net.Socket;
 import java.util.HashSet;
 import java.util.Set;
 
-/** YUEL 2.9.0 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
+/** YUEL 2.9.1 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
  *  UDP/TCP 监听均带自动重连，网络切换后不会永久失效。 */
 public final class YuelTransport {
     public static final int UDP_PORT = 19876, TCP_PORT = 19877;
@@ -218,7 +218,7 @@ public final class YuelTransport {
                 while (left > 0 && (n = in.read(b, 0, (int) Math.min(b.length, left))) >= 0) {
                     out.write(b, 0, n); left -= n;
                 }
-                out.flush();
+                out.flush(); mediaSent++;
                 return true;
             } catch (Exception ignored) {
             } finally { if (sk != null) try { sk.close(); } catch (Exception ignored) {} }
@@ -226,13 +226,43 @@ public final class YuelTransport {
         return false;
     }
 
+    /** 2.9.1 真实媒体传输：把私有目录里的真实文件通过 TCP 发给所有已知局域网对端。
+     *  每个对端单独开流，避免多次读取耗尽同一个 InputStream；wireName 携带 conv/key/kind/display。 */
+    public int sendMediaFile(File file, String wireName) {
+        if (c == null || file == null || !file.exists()) return 0;
+        int ok = 0;
+        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers()) {
+            if (p.ip == null || p.ip.startsWith("bt:")) continue;
+            java.io.FileInputStream in = null;
+            Socket sk = null;
+            try {
+                in = new java.io.FileInputStream(file);
+                sk = new Socket(); sk.connect(new java.net.InetSocketAddress(p.ip, TCP_PORT), 3000);
+                DataOutputStream out = new DataOutputStream(sk.getOutputStream());
+                out.writeUTF(wireName); out.writeLong(file.length());
+                byte[] b = new byte[8192]; int n;
+                while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                out.flush(); ok++;
+            } catch (Exception ignored) {
+            } finally {
+                if (in != null) try { in.close(); } catch (Exception ignored) {}
+                if (sk != null) try { sk.close(); } catch (Exception ignored) {}
+            }
+        }
+        return ok;
+    }
+    /** 状态里的真实媒体发送计数（供链路诊断与 YU盾 报告） */
+    private volatile int mediaSent = 0;
+    public int mediaSent() { return mediaSent; }
+
     public String status() {
-        return "YuelTransport/2.9.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/2.9.1 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()
                 + " · 对端 " + (c == null ? 0 : YuelRepo.get(c).db().peers().size()) + " 台"
                 + " · 待送达 " + (c == null ? 0 : YuelRepo.get(c).db().pendingCount()) + " 包"
+                + " · 媒体 " + mediaSent + " 文件"
                 + " · " + (running ? "运行中" : "未启动");
     }
     public boolean running() { return running; }

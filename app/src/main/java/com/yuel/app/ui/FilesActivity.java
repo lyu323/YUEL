@@ -27,7 +27,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** YUEL 2.9.0 文件页：只索引本 App 私有目录里的文件（局域网接收 / App 内图片），
+/** YUEL 2.9.1 文件页：只索引本 App 私有目录里的文件（局域网接收 / App 内图片），
  *  分类筛选 / 分组卡 / 文件明细 / 发送到会话 / App 占用空间，全部来自真实数据。 */
 public final class FilesActivity extends AppCompatActivity implements YuelBus.Listener {
     private static final String[] KINDS = {"全部", "图片", "视频", "文档", "音频", "压缩包", "其他"};

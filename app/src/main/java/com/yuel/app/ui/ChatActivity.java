@@ -93,13 +93,16 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             sendPickedImage(data.getData());
         }
         if (req == 79 && res == RESULT_OK && !cameraPath.isEmpty()) {
-            YuelRepo.get(this).send(convId, "🖼 拍照 | " + cameraPath, 1);
-            toast("照片已发送"); render();
+            java.io.File f = new java.io.File(cameraPath);
+            boolean ok = YuelRepo.get(this).sendMedia(convId, f, 1, "拍照.jpg");
+            toast(ok ? "照片已发送（真实文件）" : "发送失败"); render();
         }
         if (req == 80 && res == RESULT_OK && data != null && data.getData() != null)
-            sendUri(data.getData(), "voice_", ".audio", 3);
+            sendUri(data.getData(), "voice_", ".audio");
         if (req == 81 && res == RESULT_OK && data != null && data.getData() != null)
-            sendUri(data.getData(), "video_", ".mp4", 3);
+            sendUri(data.getData(), "video_", ".mp4");
+        if (req == 82 && res == RESULT_OK && data != null && data.getData() != null)
+            sendUri(data.getData(), "file_", "");
         if (req == 77 && res == RESULT_OK && data != null) {
             String e = data.getStringExtra("emoji");
             if (e != null) input.setText(input.getText().toString() + e);
@@ -180,11 +183,19 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         });
     }
 
-    // ---------- 2.9.0 加号扩展面板（对应参考图）：横向两页 + 页码指示 + 全部接真实能力 ----------
+    // ---------- 2.9.1 加号面板：位于输入栏下方（微信式），两页 2×4 网格 + 底部页码点 ----------
     private int dd(int v) { return UiKit.dp(this, v); }
     private GradientDrawable rnd(int color, int r) {
         GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dd(r)); return d;
     }
+    private static final String[] P1 = {"相册","拍摄","语音通话","位置","红包","礼物","转账","文件"};
+    private static final int[] I1 = {R.drawable.ic_panel_album,R.drawable.ic_panel_camera,
+            R.drawable.ic_panel_call,R.drawable.ic_panel_pin,R.drawable.ic_panel_hongbao,
+            R.drawable.ic_panel_gift,R.drawable.ic_panel_transfer,R.drawable.ic_panel_file};
+    private static final String[] P2 = {"视频通话","语音","收款码","扫一扫","收藏","名片","卡包","设置"};
+    private static final int[] I2 = {R.drawable.ic_panel_video,R.drawable.ic_panel_mic,
+            R.drawable.ic_panel_qr,R.drawable.ic_panel_scan,R.drawable.ic_panel_favorite,
+            R.drawable.ic_panel_card,R.drawable.ic_panel_cards,R.drawable.ic_panel_settings};
     private void setupPlusPanel() {
         plusPanel = findViewById(R.id.plus_panel);
         plusPager = findViewById(R.id.plus_pager);
@@ -192,94 +203,30 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         if (plusPanel == null || plusPager == null) return;
         pageWidth = getResources().getDisplayMetrics().widthPixels;
         LinearLayout pages = new LinearLayout(this); pages.setOrientation(LinearLayout.HORIZONTAL);
-        pages.addView(pageOne(), new LinearLayout.LayoutParams(pageWidth, -2));
-        pages.addView(pageTwo(), new LinearLayout.LayoutParams(pageWidth, -2));
+        pages.addView(gridPage(P1, I1), new LinearLayout.LayoutParams(pageWidth, -2));
+        pages.addView(gridPage(P2, I2), new LinearLayout.LayoutParams(pageWidth, -2));
         plusPager.addView(pages);
-        buildIndicator();
-    }
-    private void buildIndicator() {
-        if (plusIndicator == null) return;
-        plusIndicator.removeAllViews();
-        for (int i = 0; i < 2; i++) {
-            final int idx = i;
-            View seg = new View(this);
-            seg.setBackground(rnd(i == plusPage ? UiKit.brand() : UiKit.line(), 999));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dd(i == plusPage ? 18 : 8), dd(4));
-            p.leftMargin = dd(3); p.rightMargin = dd(3); seg.setLayoutParams(p);
-            seg.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { goPlusPage(idx); }
-            });
-            plusIndicator.addView(seg);
-        }
-    }
-    private void togglePlus() {
-        if (plusPanel == null) return;
-        if (plusPanel.getVisibility() == View.VISIBLE) { closePlus(); return; }
-        plusPanel.setVisibility(View.VISIBLE);
-        goPlusPage(0);
-        try { input.clearFocus(); } catch (Throwable ignored) {}
-    }
-    private void closePlus() { if (plusPanel != null) plusPanel.setVisibility(View.GONE); }
-    private void goPlusPage(int p) {
-        plusPage = p;
-        if (plusPager != null) plusPager.post(new Runnable() {
-            @Override public void run() { plusPager.smoothScrollTo(plusPage * pageWidth, 0); }
+        plusPager.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                if (e.getAction() == android.view.MotionEvent.ACTION_UP)
+                    plusPager.post(new Runnable() {
+                        @Override public void run() {
+                            int p = (plusPager.getScrollX() + pageWidth / 2) / pageWidth;
+                            if (p != plusPage) { plusPage = Math.max(0, Math.min(1, p)); buildIndicator(); }
+                        }
+                    });
+                return false;
+            }
         });
         buildIndicator();
     }
-    /** 第一页：4 张大圆角功能卡 + 快捷添加行 */
-    private LinearLayout pageOne() {
+    /** 两行四列，白色圆角卡 + 深色线性图标，行内竖分隔线，贴近参考图 */
+    private LinearLayout gridPage(final String[] names, final int[] icons) {
         LinearLayout page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dd(12), dd(4), dd(12), dd(4));
-        final String[] names = {"相录", "拍摄", "语音通话", "位置"};
-        final int[] icons = {R.drawable.ic_attach_album, R.drawable.ic_attach_camera,
-                R.drawable.ic_attach_phone, R.drawable.ic_attach_pin};
-        for (int i = 0; i < names.length; i++) {
-            final int idx = i;
-            row.addView(panelCard(names[i], icons[i], new View.OnClickListener() {
-                @Override public void onClick(View v) { attachAction(names[idx]); }
-            }));
-        }
-        page.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        // 快捷行：宽胶囊 + 两个 "+" 圆钮（真实跳第二页 / 打开自定义）
-        LinearLayout quick = new LinearLayout(this); quick.setOrientation(LinearLayout.HORIZONTAL);
-        quick.setGravity(Gravity.CENTER_VERTICAL);
-        quick.setPadding(dd(14), dd(10), dd(14), dd(4));
-        TextView wide = UiKit.text(this, "更多功能 · 左右滑动切换", 12, UiKit.sub(), false);
-        wide.setBackground(rnd(UiKit.surface2(), 14));
-        wide.setPadding(dd(14), dd(12), dd(14), dd(12));
-        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1f); wide.setLayoutParams(wp);
-        wide.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { goPlusPage(1); }
-        });
-        quick.addView(wide);
-        for (int k = 0; k < 2; k++) {
-            TextView circle = UiKit.text(this, "+", 20, UiKit.text(), false);
-            GradientDrawable cd = rnd(UiKit.surface(), 999);
-            cd.setStroke(Math.max(1, dd(1)), 0xFFB8C0CE); circle.setBackground(cd);
-            circle.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dd(40), dd(40));
-            cp.leftMargin = dd(8); circle.setLayoutParams(cp);
-            circle.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { goPlusPage(1); }
-            });
-            quick.addView(circle);
-        }
-        page.addView(quick, new LinearLayout.LayoutParams(-1, -2));
-        return page;
-    }
-    /** 第二页：2 行 × 4 列网格，带竖分隔线 */
-    private LinearLayout pageTwo() {
-        LinearLayout page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL);
-        final String[] names = {"相册", "相机", "文件", "红包", "转账", "位置", "语音", "视频"};
-        final int[] icons = {R.drawable.ic_attach_album, R.drawable.ic_attach_camera,
-                R.drawable.ic_attach_file, R.drawable.ic_attach_hongbao,
-                R.drawable.ic_attach_transfer, R.drawable.ic_attach_pin,
-                R.drawable.ic_attach_mic, R.drawable.ic_attach_video};
+        page.setPadding(dd(10), dd(2), dd(10), dd(2));
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(dd(8), dd(6), dd(8), dd(6));
+            row.setPadding(dd(2), dd(5), dd(2), dd(5));
             for (int c = 0; c < 4; c++) {
                 final int idx = r * 4 + c;
                 row.addView(panelGrid(names[idx], icons[idx], new View.OnClickListener() {
@@ -294,53 +241,103 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         }
         return page;
     }
-    private LinearLayout panelCard(String label, int icon, View.OnClickListener l) {
-        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
-        v.setGravity(Gravity.CENTER); v.setBackground(rnd(UiKit.surface2(), 14));
-        v.setPadding(dd(8), dd(16), dd(8), dd(16));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-        lp.setMargins(dd(5), dd(4), dd(5), dd(4)); v.setLayoutParams(lp);
-        ImageView iv = new ImageView(this); iv.setImageResource(icon);
-        v.addView(iv, new LinearLayout.LayoutParams(dd(34), dd(34)));
-        TextView t = UiKit.text(this, label, 12, UiKit.text(), false);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-        tp.topMargin = dd(10); t.setLayoutParams(tp); v.addView(t);
-        v.setOnClickListener(l); return v;
-    }
     private LinearLayout panelGrid(String label, int icon, View.OnClickListener l) {
         LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
-        v.setGravity(Gravity.CENTER); v.setPadding(dd(2), dd(8), dd(2), dd(8));
+        v.setGravity(Gravity.CENTER); v.setPadding(dd(2), dd(9), dd(2), dd(9));
         v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER); card.setBackground(rnd(UiKit.surface(), 14));
+        card.setLayoutParams(new LinearLayout.LayoutParams(dd(58), dd(58)));
         ImageView iv = new ImageView(this); iv.setImageResource(icon);
-        v.addView(iv, new LinearLayout.LayoutParams(dd(30), dd(30)));
+        card.addView(iv, new LinearLayout.LayoutParams(dd(30), dd(30)));
+        v.addView(card);
         TextView t = UiKit.text(this, label, 12, UiKit.text(), false);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-        tp.topMargin = dd(8); t.setLayoutParams(tp); v.addView(t);
+        t.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+        tp.topMargin = dd(7); t.setLayoutParams(tp); v.addView(t);
         v.setOnClickListener(l); return v;
     }
-    /** 面板动作统一入口：每个入口都触发真实系统能力或真实本地账本/位置数据 */
-    private void attachAction(String label) {
-        closePlus();
-        if ("相录".equals(label) || "相册".equals(label)) { pickImage(); return; }
-        if ("拍摄".equals(label) || "相机".equals(label)) { takePhoto(); return; }
-        if ("文件".equals(label)) { startActivity(new Intent(this, TransferActivity.class)); return; }
-        if ("位置".equals(label)) { sendLocation(); return; }
-        if ("语音".equals(label)) { pickAudio(); return; }
-        if ("视频".equals(label)) { pickVideo(); return; }
-        if ("红包".equals(label)) { moneyDialog("发红包", "红包 · "); return; }
-        if ("转账".equals(label)) { moneyDialog("转账", "转账 · "); return; }
-        if ("语音通话".equals(label)) {
-            new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("语音通话")
-                .setMessage("当前版本用 YEC 加密文本链路承载消息，真语音通话未启用。\n"
-                        + "可查看链路诊断确认双链路状态，或用「语音」发送真实录音文件。")
-                .setPositiveButton("链路诊断", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        FeatureActivity.open(ChatActivity.this, "diagnostics");
-                    }
-                }).setNegativeButton("关闭", null).show();
+    private void buildIndicator() {
+        if (plusIndicator == null) return;
+        plusIndicator.removeAllViews();
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            View dot = new View(this);
+            GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL);
+            d.setColor(i == plusPage ? 0xFF7A8494 : 0xFFD7DCE4);
+            dot.setBackground(d);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dd(6), dd(6));
+            p.leftMargin = dd(5); p.rightMargin = dd(5); dot.setLayoutParams(p);
+            dot.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { goPlusPage(idx); }
+            });
+            plusIndicator.addView(dot);
         }
     }
-    private void moneyDialog(final String title, final String prefix) {
+    private void togglePlus() {
+        if (plusPanel == null) return;
+        if (plusPanel.getVisibility() == View.VISIBLE) { closePlus(); return; }
+        plusPanel.setVisibility(View.VISIBLE); // 在输入栏下方展开，消息列表由 weight 自动上推
+        goPlusPage(0);
+        try { input.clearFocus(); } catch (Throwable ignored) {}
+        try { scroll.post(new Runnable() {
+            @Override public void run() { scroll.fullScroll(View.FOCUS_DOWN); }
+        }); } catch (Throwable ignored) {}
+    }
+    private void closePlus() { if (plusPanel != null) plusPanel.setVisibility(View.GONE); }
+    private void goPlusPage(int p) {
+        plusPage = p;
+        if (plusPager != null) plusPager.post(new Runnable() {
+            @Override public void run() { plusPager.smoothScrollTo(plusPage * pageWidth, 0); }
+        });
+        buildIndicator();
+    }
+    /** 面板动作统一入口：全部触发真实系统能力或真实到账/位置/媒体协议 */
+    private void attachAction(String label) {
+        closePlus();
+        if ("相册".equals(label)) { pickImage(); return; }
+        if ("拍摄".equals(label)) { takePhoto(); return; }
+        if ("文件".equals(label)) { pickFile(); return; }
+        if ("位置".equals(label)) { sendLocation(); return; }
+        if ("语音".equals(label)) { pickAudio(); return; }
+        if ("红包".equals(label)) { moneyDialog("发红包", true); return; }
+        if ("礼物".equals(label)) { moneyDialog("送礼物", true); return; }
+        if ("转账".equals(label)) { moneyDialog("转账", false); return; }
+        if ("收款码".equals(label) || "名片".equals(label)) {
+            Intent i = new Intent(this, QrActivity.class);
+            if ("收款码".equals(label)) i.putExtra("title", "收款码（点「收款」输入金额）");
+            startActivity(i); return;
+        }
+        if ("扫一扫".equals(label)) { startActivity(new Intent(this, ScanActivity.class)); return; }
+        if ("收藏".equals(label)) { FeatureActivity.open(this, "favorite"); return; }
+        if ("卡包".equals(label)) { FeatureActivity.open(this, "cards"); return; }
+        if ("设置".equals(label)) { startActivity(new Intent(this, SettingsActivity.class)); return; }
+        if ("视频通话".equals(label)) { videoEntry(); return; }
+        if ("语音通话".equals(label)) callBoundary(label);
+    }
+    /** 通话能力边界说明，不假装实现了不存在的 VoIP */
+    private void callBoundary(String label) {
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(label)
+            .setMessage("当前版本没有 VoIP 信令与音视频引擎，用 YEC 加密消息链路承载会话。\n"
+                    + "可以发送真实录音/视频文件，或查看链路诊断确认双链路状态。")
+            .setPositiveButton("链路诊断", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    FeatureActivity.open(ChatActivity.this, "diagnostics");
+                }
+            }).setNegativeButton("关闭", null).show();
+    }
+    /** 视频入口：直接发真实视频文件，或查看通话能力边界（不假装实现了 VoIP） */
+    private void videoEntry() {
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("视频")
+            .setItems(new String[]{"发送视频文件（真实 TCP 传输）", "视频通话能力说明"},
+                new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        if (w == 0) pickVideo(); else callBoundary("视频通话");
+                    }
+                }).show();
+    }
+    /** 转账/红包：本机扣款 + 加密到账包，对端收到后自动入账 */
+    private void moneyDialog(final String title, final boolean gift) {
         final LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dd(20), dd(10), dd(20), 0);
         final EditText amt = new EditText(this); amt.setHint("金额（元）");
@@ -348,7 +345,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         amt.setTextColor(UiKit.text()); amt.setHintTextColor(UiKit.sub()); box.addView(amt);
         final EditText note = new EditText(this); note.setHint("对象 / 备注");
         note.setTextColor(UiKit.text()); note.setHintTextColor(UiKit.sub()); box.addView(note);
-        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(title + "（本地账本记账）")
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(title + "（本机扣款，对端收到后自动到账）")
             .setView(box)
             .setPositiveButton("确认", new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
@@ -356,19 +354,16 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                     catch (Exception ignored) {}
                     if (a <= 0) { toast("金额无效"); return; }
                     String n = note.getText().toString().trim();
-                    YuelRepo r = YuelRepo.get(ChatActivity.this);
-                    String t = prefix + (n.isEmpty() ? "未备注" : n);
-                    r.pay(t, a, n);
-                    r.insertLocalMessage(r.findOrCreateConv("u_wallet", "收付款记录", 0),
-                            title + " ¥" + a + (n.isEmpty() ? "" : "（" + n + "）"), 0);
-                    toast(title + " ¥" + a + " 已记入本地账本");
+                    boolean ok = YuelRepo.get(ChatActivity.this).transfer(convId, a, n, gift);
+                    toast(ok ? title + " ¥" + a + " 已扣款并发送，对端收到后自动到账"
+                            : "发送失败，未扣款");
+                    render();
                 }
             }).setNegativeButton("取消", null).show();
     }
     private void takePhoto() {
         try {
-            java.io.File dir = new java.io.File(getFilesDir(), "yuel_images");
-            if (!dir.exists()) dir.mkdirs();
+            java.io.File dir = mediaDir();
             java.io.File out = new java.io.File(dir, "cam_" + System.currentTimeMillis() + ".jpg");
             cameraPath = out.getAbsolutePath();
             Uri u = FileProvider.getUriForFile(this, "com.yuel.yuel.fileprovider", out);
@@ -391,7 +386,14 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             startActivityForResult(Intent.createChooser(i, "选择视频"), 81);
         } catch (Throwable t) { toast("本机无视频选择器"); }
     }
-    /** 真实位置：LocationManager 上次定位，走系统权限，不做假坐标 */
+    private void pickFile() {
+        try {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("*/*");
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(Intent.createChooser(i, "选择文件"), 82);
+        } catch (Throwable t) { toast("本机无文件选择器"); }
+    }
+    /** 真实位置：LocationManager 定位 → 结构化位置消息，对端渲染可打开地图的卡片 */
     private void sendLocation() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -411,31 +413,47 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                 }
             }
             if (loc == null) { toast("暂无定位缓存，请开启定位后重试"); return; }
-            String body = "[位置] " + String.format(Locale.CHINA, "%.6f, %.6f",
-                    loc.getLatitude(), loc.getLongitude())
-                    + " · 精度 " + (int) loc.getAccuracy() + "m";
-            YuelRepo.get(this).send(convId, body, 0);
-            toast("已发送真实位置"); render();
+            boolean ok = YuelRepo.get(this).sendLocationMsg(convId,
+                    loc.getLatitude(), loc.getLongitude(), loc.getAccuracy());
+            toast(ok ? "已发送真实位置" : "位置发送失败"); render();
         } catch (Throwable t) { toast("定位不可用"); }
     }
     @Override public void onRequestPermissionsResult(int r, String[] p, int[] g) {
         super.onRequestPermissionsResult(r, p, g);
         if (r == 95 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) sendLocation();
     }
-    /** Uri → App 私有目录真实落盘，再按既有文件/图片/语音协议发送 */
-    private void sendUri(Uri u, String prefix, String ext, int type) {
+    private java.io.File mediaDir() {
+        java.io.File dir = new java.io.File(getFilesDir(), "yuel_media");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+    private String displayName(Uri u, String fallback) {
         try {
-            java.io.File dir = new java.io.File(getFilesDir(), "yuel_files");
-            if (!dir.exists()) dir.mkdirs();
-            java.io.File out = new java.io.File(dir, prefix + System.currentTimeMillis() + ext);
+            android.database.Cursor c = getContentResolver().query(u, null, null, null, null);
+            if (c != null) {
+                try {
+                    if (c.moveToFirst()) {
+                        int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (i >= 0) { String n = c.getString(i); if (n != null && !n.isEmpty()) return n; }
+                    }
+                } finally { c.close(); }
+            }
+        } catch (Throwable ignored) {}
+        return fallback;
+    }
+    /** Uri → App 私有 yuel_media 真实落盘 → TCP 字节流 + YEC 索引消息 */
+    private void sendUri(Uri u, String prefix, String ext) {
+        try {
+            String name = displayName(u, prefix + System.currentTimeMillis() + ext);
+            java.io.File out = new java.io.File(mediaDir(),
+                    prefix + System.currentTimeMillis() + "_" + name.replace('/', '_'));
             java.io.InputStream in = getContentResolver().openInputStream(u);
             java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
             byte[] b = new byte[8192]; int n;
             while ((n = in.read(b)) > 0) fo.write(b, 0, n);
             fo.close(); in.close();
-            YuelRepo.get(this).send(convId, (type == 1 ? "🖼 " : "📎 ") + out.getName()
-                    + " | " + out.getAbsolutePath(), type);
-            toast("已发送 " + out.getName()); render();
+            boolean ok = YuelRepo.get(this).sendMedia(convId, out, 3, name);
+            toast(ok ? "已发送 " + name + "（真实文件）" : "发送失败"); render();
         } catch (Throwable t) { toast("读取文件失败"); }
     }
     @Override public void onBackPressed() {
@@ -448,20 +466,19 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
         startActivityForResult(Intent.createChooser(i, "选择图片"), 78);
     }
-    /** 图片落到私有目录后按既有 YEC 图片消息协议发送（缩略图来自真实文件） */
+    /** 图片落到 yuel_media 后：真实 TCP 字节流 + YEC 索引消息，对端能解码出真图 */
     private void sendPickedImage(android.net.Uri u) {
         try {
-            java.io.File dir = new java.io.File(getFilesDir(), "yuel_images");
-            if (!dir.exists()) dir.mkdirs();
-            String name = "img_" + System.currentTimeMillis() + ".jpg";
-            java.io.File out = new java.io.File(dir, name);
+            String name = displayName(u, "img_" + System.currentTimeMillis() + ".jpg");
+            java.io.File out = new java.io.File(mediaDir(),
+                    "img_" + System.currentTimeMillis() + "_" + name.replace('/', '_'));
             java.io.InputStream in = getContentResolver().openInputStream(u);
             java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
             byte[] b = new byte[8192]; int n;
             while ((n = in.read(b)) > 0) fo.write(b, 0, n);
             fo.close(); in.close();
-            YuelRepo.get(this).send(convId, "🖼 " + name + " | " + out.getAbsolutePath(), 1);
-            toast("图片消息已通过 YEC 加密发送"); render();
+            boolean ok = YuelRepo.get(this).sendMedia(convId, out, 1, name);
+            toast(ok ? "图片已发送（真实文件）" : "发送图片失败"); render();
         } catch (Throwable t) { toast("发送图片失败"); }
     }
 
