@@ -44,11 +44,14 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     /** 3.12.0 图5 微信式：大框默认对面画面，点小窗后大小画面互换 */
     private boolean swapped = false;
     private String designMode = "video";
+    /** 3.12.1 通话页 UI 就绪标志：避免半初始化状态下收到引擎回调 */
+    private volatile boolean uiReady = false;
+    /** 小窗白描边用独立普通 View，绝不给 TextureView 设背景 */
+    private View smallBorder;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         YuelNotify.stopRing(this); // 全屏来电页已打开：停铃声但保留通知动作，切后台仍可接听
-        YuelCall.get().setListener(this);
         String mode = getIntent().getStringExtra("mode");
         outgoing = !"incoming".equals(mode);
         String kind = getIntent().getStringExtra("kind");
@@ -157,6 +160,16 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             @Override public void onSurfaceTextureUpdated(SurfaceTexture s) {}
         });
         host.addView(local);
+        // 3.12.1 TextureView 不支持 background drawable（API24+ 直接抛
+        // UnsupportedOperationException），小窗圆角描边改由独立普通 View 承担，点击透传给小窗。
+        smallBorder = new View(this);
+        GradientDrawable sb = new GradientDrawable();
+        sb.setColor(0x00000000); sb.setCornerRadius(UiKit.dp(this, 10));
+        sb.setStroke(UiKit.dp(this, 2), 0xFFFFFFFF);
+        smallBorder.setBackground(sb);
+        smallBorder.setClickable(false);
+        smallBorder.setVisibility(View.GONE);
+        host.addView(smallBorder);
         root.addView(host);
         applyMediaMode(kind);
 
@@ -216,6 +229,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         });
         root.addView(addCallBtn);
         setContentView(root);
+        uiReady = true;
+        YuelCall.get().setListener(this); // 3.12.1 UI 全部构建完成后才接引擎回调
         applyDesign(kind);
         requestPerms();
         h.post(tick);
@@ -226,6 +241,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     }
     /** 3.12.0 图4/图5 两套设计：语音浅色卡片、视频深色全屏画面 + 白色圆角控制板 */
     private void applyDesign(String k) {
+        try {
         boolean voice = YuelCall.K_VOICE.equals(k);
         designMode = voice ? "voice" : "video";
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -250,25 +266,29 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         buildControls();
         applyMediaMode(k);
         applyVideoLayout();
+        } catch (Throwable t) { YuelCall.get().reportUiError("applyDesign", t); }
     }
     /** 大框默认对端画面、小窗本机画面；点击小窗即互换（不销毁 TextureView，避免摄像头重建） */
     private void applyVideoLayout() {
         if (host == null || remote == null || local == null) return;
-        View big = swapped ? local : remote;
-        View small = swapped ? remote : local;
+        final View big = swapped ? local : remote;
+        final View small = swapped ? remote : local;
         big.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(
                 UiKit.dp(this, 96), UiKit.dp(this, 128), Gravity.END | Gravity.TOP);
         sp.rightMargin = UiKit.dp(this, 12); sp.topMargin = UiKit.dp(this, 12);
         small.setLayoutParams(sp);
         small.bringToFront();
-        // 小窗白描边 + 圆角裁剪，大框不裁剪
-        GradientDrawable outline = new GradientDrawable();
-        outline.setColor(0x00000000); outline.setCornerRadius(UiKit.dp(this, 10));
-        outline.setStroke(UiKit.dp(this, 2), 0xFFFFFFFF);
-        small.setBackground(outline);
-        if (android.os.Build.VERSION.SDK_INT >= 21) {
-            small.setClipToOutline(true); big.setClipToOutline(false);
+        // 3.12.1 不再给 TextureView/ImageView 设背景或 clipToOutline：
+        // TextureView.setBackground 在 API24+ 抛 UnsupportedOperationException，正是 3.12.0
+        // 通话页一打开即崩、振动一下就退回聊天界面的根因。描边交给独立 smallBorder。
+        if (smallBorder != null) {
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
+                    UiKit.dp(this, 96), UiKit.dp(this, 128), Gravity.END | Gravity.TOP);
+            bp.rightMargin = UiKit.dp(this, 12); bp.topMargin = UiKit.dp(this, 12);
+            smallBorder.setLayoutParams(bp);
+            smallBorder.bringToFront();
+            smallBorder.setVisibility(small.getVisibility());
         }
         small.setTag("small"); big.setTag("big");
     }
@@ -283,6 +303,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     /** 3.12.0 采集就绪守护：接听后/动态授权后 TextureView 的 surface 可能早已 available，
      *  一次性回调不会再触发；这里主动把预览纹理交给引擎并触发限频重试。 */
     private void ensureLocalCamera() {
+        try {
         YuelCall call = YuelCall.get();
         call.guardScreen();
         if (!"video".equals(designMode) || !call.active()) return;
@@ -290,6 +311,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         if (local != null && local.isAvailable() && !call.cameraAlive())
             call.bindLocalPreview(local.getSurfaceTexture());
         call.guardCamera();
+        } catch (Throwable t) { YuelCall.get().reportUiError("ensureLocalCamera", t); }
     }
 
     /** 语音显示头像，视频/共享屏幕显示画面；收到首帧时自动切到画面 */
@@ -304,6 +326,9 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         if (remote != null) remote.setOnClickListener(swapViews);
         if (local != null) local.setOnClickListener(swapViews);
         applyVideoLayout();
+        if (smallBorder != null) smallBorder.setVisibility(
+                (voice || YuelCall.K_SCREEN.equals(k)) ? View.GONE
+                        : (swapped ? remote : local).getVisibility());
     }
     /** 3.10.0 未收到远端画面时给出真实原因，不再让用户对着黑框猜 */
     private void refreshWaiting() {
@@ -423,9 +448,10 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         super.onRequestPermissionsResult(req, ps, gr);
         // 3.8.0 动态授权前 startMedia 已跑过一次，授权后必须重启音频/摄像头采集
         if (req == REQ_PERM && gr != null && gr.length > 0
-                && gr[0] == PackageManager.PERMISSION_GRANTED)
+                && gr[0] == PackageManager.PERMISSION_GRANTED) {
             YuelCall.get().restartMedia();
-            ensureLocalCamera();
+        }
+        ensureLocalCamera();
     }
     private void requestScreen() {
         try {
@@ -462,7 +488,13 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         }
     }
     private final Runnable tick = new Runnable() {
-        @Override public void run() {
+        @Override public void run() { tickSafe(); h.postDelayed(this, 1000); }
+    };
+    /** 3.12.1 通话页任何重绘异常只隔离本页，绝不冒泡成进程闪退 */
+    private void tickSafe() {
+        com.yuel.app.core.yec.YecStabilityGuard.guardUi(root, new Runnable() {
+            @Override public void run() {
+            if (!uiReady) return;
             YuelCall call = YuelCall.get();
             long s = call.elapsedMs() / 1000;
             String clock = String.format(java.util.Locale.CHINA, "%02d:%02d", s / 60, s % 60);
@@ -474,12 +506,14 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             if (waiting != null && waiting.getVisibility() == View.VISIBLE) refreshWaiting();
             if (detailOpen) detail.setText(YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹");
             if ("noanswer".equals(call.state())) finish();
-            h.postDelayed(this, 1000);
-        }
-    };
-    @Override public void onCallState(String state, String info) {
-        // 3.10.0 对端中途切到共享屏幕/视频时，本端画面布局与小窗也要跟着变；
-        // 3.12.0 标题与主题同步刷新，不再出现「语音通话」标题配「等待对方共享屏幕」
+            }
+        });
+    }
+    @Override public void onCallState(final String callState, final String info) {
+        com.yuel.app.core.yec.YecStabilityGuard.guardUi(root, new Runnable() {
+            @Override public void run() {
+        if (!uiReady) return;
+        // 3.12.1 对端切画面类型时标题/主题同步刷新，不再出现标题串台
         String k = YuelCall.get().kind();
         if (title != null) title.setText(kindLabel(k));
         if (peerLabel != null) peerLabel.setText(outgoing ? "正在呼叫 " + YuelCall.get().peerNameSafe()
@@ -487,9 +521,14 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         applyDesign(k);
         ensureLocalCamera();
         if (info != null && !info.isEmpty()) status.setText(info);
-        if ("ended".equals(state) || "busy".equals(state) || "noanswer".equals(state)) finish();
+        if ("ended".equals(callState) || "busy".equals(callState) || "noanswer".equals(callState)) finish();
+            }
+        });
     }
-    @Override public void onRemoteFrame(Bitmap bm) {
+    @Override public void onRemoteFrame(final Bitmap bm) {
+        com.yuel.app.core.yec.YecStabilityGuard.guardUi(root, new Runnable() {
+            @Override public void run() {
+        if (!uiReady) return;
         if (remote == null) return;
         if (remote.getVisibility() != View.VISIBLE) {
             remote.setVisibility(View.VISIBLE);
@@ -497,8 +536,11 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         }
         remote.setImageBitmap(bm);
         if (waiting != null) waiting.setVisibility(View.GONE);
+            }
+        });
     }
     @Override protected void onDestroy() {
+        uiReady = false;
         h.removeCallbacks(tick);
         try { stopService(new Intent(this, com.yuel.app.net.YuelProjectionService.class)); }
         catch (Throwable ignored) {}

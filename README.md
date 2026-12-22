@@ -1,9 +1,32 @@
-# YUEL · 3.12.0
+# YUEL · 3.12.1
 
 全新制作的轻量 IM App，仓库与 App 同名 **YUEL**。
-3.12.0 主线：共享屏幕/视频通话**双向都能看到画面**，并按图4/图5 重做语音与视频通话 UI。
+3.12.1 是紧急回归修复：3.12.0 上线后语音/视频通话/共享屏幕全部用不了。
 
-## 3.12.0 关键变化（本次）
+## 3.12.1 关键变化（本次）
+- **来电振动一下就退出聊天界面、两台都一样**：3.12.0 为「小窗白描边」调用了
+  `small.setBackground(outline)`，而小窗默认是 `local`（**TextureView**）。
+  Android 7.0+ 的 `TextureView.setBackgroundDrawable()` 对非空背景直接抛
+  `UnsupportedOperationException: TextureView doesn't support displaying a background drawable`。
+  `applyMediaMode(kind)` 在 `onCreate` 构建 UI 时就调 `applyVideoLayout()` → 通话页刚启动即崩，
+  `YuelNotify.stopRing` 已停掉铃声与振动，所以表现就是「振一下、退回聊天页」；
+  主叫与接听都会打开通话页，因此两边都退。
+- **修复**：小窗圆角白描边改由独立普通 View `smallBorder` 承担（clickable=false，点击透传），
+  彻底移除对 TextureView/ImageView 的 `setBackground` 与 `setClipToOutline`；
+  交换大/小画面只改 LayoutParams 与 Z 序，仍不销毁 TextureView。
+- **通话页异常隔离**：`uiReady` 就绪标志 + `setListener(this)` 延后到 UI 全部构建完成；
+  `tick` / `onCallState` / `onRemoteFrame` 全部走 `YecStabilityGuard.guardUi`；
+  `applyDesign` / `ensureLocalCamera` 内部也兜底，异常经 `YuelCall.reportUiError` 计数写进
+  `status()`（「通话页异常 N · 原因」），单页异常不再杀进程。
+- **摄像头守护加固**：新增 `cameraStarting` 单次在途标志并复用存活相机线程，
+  避免 `bindLocalPreview` 与 `guardCamera` 同秒二次 `Camera.open` 竞态、以及每次重试新建
+  HandlerThread 的线程泄漏。
+- **顺带修**：`YecStabilityGuard.selfTest()` 的签名断言写成 `contains("3.0.0")`，
+  与 `yec-stability-v3/1.0.0` 不匹配，导致「稳定性护栏 V3」自检项长期假失败；改前缀判定。
+- **守护**：YEC 新增「通话页背景隔离契约」「采集单次在途契约」，
+  YU盾 报告 29 项含「通话页零崩溃守护」；版本 3.12.1 / versionCode 26。
+
+## 3.12.0 关键变化
 - **共享端已允许、观看端还是黑屏**：`startScreen` 的 setup 与 `onImageAvailable`
   两处异常都被 `catch(Throwable ignored)` 静默吞掉，UI 却照样写「正在共享本机屏幕」；
   部分 ROM 的 VirtualDisplay 还会停在授权时刻不投帧。现在采集侧有真实诊断

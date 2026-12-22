@@ -1,7 +1,7 @@
 {
-  "versionCode": 25,
-  "versionName": "3.12.0",
+  "versionCode": 26,
+  "versionName": "3.12.1",
   "apk": "https://raw.githubusercontent.com/lyu323/YUEL/main/YUEL.apk",
   "time": "2026-12-22",
-  "changelog": "3.12.0 修复共享屏幕已授权仍无画面（采集诊断+4秒看门狗重建+接听后自动恢复）与视频通话单向无画面（摄像头就绪守护+无 EGL 兜底）；按图4/图5 重做语音/视频通话 UI，点击小窗交换主/小画面。"
+  "changelog": "3.12.1 紧急修复：3.12.0 小窗描边误给 TextureView 设背景，Android 7.0+ 抛 UnsupportedOperationException 导致来电振动一下即退出；描边改独立 View，通话页回调全面隔离，摄像头单次在途。"
 }

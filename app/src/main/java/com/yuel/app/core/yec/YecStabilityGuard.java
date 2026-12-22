@@ -102,7 +102,7 @@ public final class YecStabilityGuard {
     public static long mainDelegated() { return I.mainDelegated; }
     public static boolean selfTest() {
         String s = limitText(new String(new char[900]).replace('\0', 'x'));
-        return SIGNATURE.contains("3.0.0") && MAX_TEXT == 600 && s.length() < 700
+        return SIGNATURE.startsWith("yec-stability-v3") && MAX_TEXT == 600 && s.length() < 700
                 && I.installed && uiRuns() >= 0 && uiFallback() >= 0 && bitmapsClipped() >= 0
                 && YecMetrics.selfTest();
     }

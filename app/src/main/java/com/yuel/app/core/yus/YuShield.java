@@ -158,6 +158,14 @@ public final class YuShield {
                 + "guardScreen 4 秒无帧自动重建 VirtualDisplay/ImageReader，接听后自动恢复共享采集\n"
                 + "图4 语音浅色设计 / 图5 视频深色全屏 + 白色圆角控制板；\n"
                 + "大框默认对端画面、小窗本机画面，点小窗即互换且不销毁 TextureView", safe);
+        r.add("通话页零崩溃守护", "3.12.1 根治 3.12.0 来电即退：TextureView.setBackground 在 API24+ \n"
+                + "抛 UnsupportedOperationException（小窗描边误设在 TextureView 上）\n"
+                + "小窗圆角白描边改由独立 smallBorder View 承担，clickable=false 点击透传；\n"
+                + "彻底移除 setClipToOutline 与任何 TextureView 背景设置\n"
+                + "uiReady 就绪标志 + setListener 延后到 UI 构建完成，回调全走 guardUi 隔离；\n"
+                + "通话页异常经 reportUiError 计数写进 status，单页异常不再杀进程\n"
+                + "摄像头 cameraStarting 单次在途 + 复用存活相机线程，杜绝双 Camera.open 竞态与线程泄漏\n"
+                + "修正护栏 V3 selfTest 签名断言（yec-stability-v3 前缀）", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -165,7 +173,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 28
+        return SIGNATURE.contains("1.0.0") && r.size() >= 29
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

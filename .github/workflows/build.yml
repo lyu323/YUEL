@@ -64,7 +64,7 @@ jobs:
           keys=['YEC/1.0.0','YUS/1.0.0','yec-lifecycle/1.0.0','yec-stability-v3/1.0.0',
                 'yus-boundary/1.0.0','AES/GCM/NoPadding','HmacSHA256','AndroidKeyStore',
                 'Lcom/yuel/app/core/yec/Yec;','Lcom/yuel/app/core/yus/YuShield;',
-                'YuelTransport/3.12.0','yuel.db','CREATE TABLE conversations',
+                'YuelTransport/3.12.1','yuel.db','CREATE TABLE conversations',
                 'YUEL:ADD:','YUEL:PAY:','UDP_PORT','TCP_PORT','QRCodeWriter',
                 'Lcom/yuel/app/data/YuelRepo;','Lcom/yuel/app/data/YuelDb;',
                 'Lcom/yuel/app/net/YuelTransport;','Lcom/yuel/app/ui/YuelIconSwitcher;',
@@ -100,7 +100,8 @@ jobs:
                 'healConversationPeer','恢复默认外观',
                 '双向画面守护','seqOf','IMG_MAGIC','等待对方共享屏幕','framesVideoIn',
                 '身份与会话隔离守护','stableId','isLocalConv','本机账本会话 · 仅记录',
-                '双向画面与通话设计守护','cameraDiag','screenDiag','guardScreen','swapped','applyVideoLayout','静麦机','添加通话']
+                '双向画面与通话设计守护','cameraDiag','screenDiag','guardScreen','swapped','applyVideoLayout','静麦机','添加通话',
+                '通话页零崩溃守护','smallBorder','uiReady','reportUiError','cameraStarting','yec-stability-v3']
           for k in keys:
               assert k.encode() in d, 'dex 缺常量: '+k
           # AGP 8 默认短化资源路径（res/-B.png 等），按 PNG IHDR 尺寸核验 5 套密度图标
@@ -134,5 +135,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f YUEL.apk
-          git diff --quiet --cached || git commit -m "YUEL 3.12.0 编译产物 [skip ci]"
+          git diff --quiet --cached || git commit -m "YUEL 3.12.1 编译产物 [skip ci]"
           git push origin main || true

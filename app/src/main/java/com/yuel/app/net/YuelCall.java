@@ -108,6 +108,9 @@ public final class YuelCall {
     private volatile long screenFrames = 0, screenErrors = 0, screenRebuilds = 0, lastScreenFrame = 0;
     private volatile long lastScreenGuard = 0;
     private volatile String screenDiag = "未启动";
+    /** 3.12.1 通话页 UI 异常只留痕不杀进程，诊断串可直接核对 */
+    private volatile long uiErrors = 0;
+    private volatile String lastUiError = "";
     /** 画面帧魔数：不再只靠 1 字节 tag 区分音频/画面，避免双通道并发错分 */
     private static final byte[] IMG_MAGIC = {'Y', 'V', 'I', 'M'};
     private final Object tcpLock = new Object();
@@ -117,6 +120,7 @@ public final class YuelCall {
     private android.hardware.Camera camera;
     private HandlerThread camThread; private Handler camHandler;
     private volatile int cameraFacing = -1;
+    private volatile boolean cameraStarting = false;
     private MediaProjection projection; private ImageReader imageReader; private VirtualDisplay vd;
     private Handler screenHandler; private HandlerThread screenThread;
     private volatile SurfaceTexture localTexture;
@@ -314,7 +318,17 @@ public final class YuelCall {
             cameraErrors++; cameraDiag = "启动失败 · " + shortErr(e);
             try { camera.release(); } catch (Throwable ignored2) {}
             camera = null;
-        }
+        } finally { cameraStarting = false; }
+    }
+    /** 3.12.1 页面侧异常上报：计数 + 短原因，进入 status 与 YU盾 报告 */
+    public void reportUiError(String where, Throwable t) {
+        uiErrors++;
+        lastUiError = where + " · " + shortErr(t);
+        try { android.util.Log.e("YUEL", "callUi[" + where + "]: " + t, t); } catch (Throwable ignored) {}
+    }
+    public long uiErrors() { return uiErrors; }
+    public String callUiStatus() {
+        return "通话页异常 " + uiErrors + " · " + (lastUiError.isEmpty() ? "无" : lastUiError);
     }
     private static String shortErr(Throwable t) {
         String m = t == null ? "" : (t.getClass().getSimpleName() + ": " + t.getMessage());
@@ -323,7 +337,7 @@ public final class YuelCall {
     public boolean cameraAlive() { return camera != null; }
     /** 3.12.0 摄像头就绪守护：接听/授权/切回视频后若采集没起来，用已有预览纹理限频重试 */
     public synchronized void guardCamera() {
-        if (!active || !mediaRunning || !K_VIDEO.equals(kind) || camera != null) return;
+        if (!active || !mediaRunning || !K_VIDEO.equals(kind) || camera != null || cameraStarting) return;
         long now = System.currentTimeMillis();
         if (now - lastCameraRetry < 2000L) return;
         lastCameraRetry = now;
@@ -686,11 +700,16 @@ public final class YuelCall {
     private volatile long lastFrameSent = 0;
 
     /** 本地摄像头采集：NV21 → JPEG 逐帧发往对端；SurfaceTexture 由通话页的 TextureView 提供 */
-    public void startCamera(final SurfaceTexture st) {
-        if (camera != null || c == null) return;
+    public synchronized void startCamera(final SurfaceTexture st) {
+        if (camera != null || cameraStarting || c == null) return;
         localTexture = st;
-        camThread = new HandlerThread("yuel-cam"); camThread.start();
-        camHandler = new Handler(camThread.getLooper());
+        cameraStarting = true;
+        // 3.12.1 复用存活的相机线程：旧实现每次守护重试都新建 HandlerThread 并二次 Camera.open，
+        // 两个线程竞态会把已成功的 camera 置空，且线程无限增长最终拖垮进程。
+        if (camThread == null || !camThread.isAlive()) {
+            camThread = new HandlerThread("yuel-cam"); camThread.start();
+            camHandler = new Handler(camThread.getLooper());
+        }
         camHandler.post(new Runnable() {
             @Override public void run() { openCameraById(st); }
         });
@@ -818,7 +837,7 @@ public final class YuelCall {
                 camera.stopPreview(); camera.release();
             }
         } catch (Throwable ignored) {}
-        camera = null;
+        camera = null; cameraStarting = false;
         try {
             AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
             if (am != null) am.setMode(AudioManager.MODE_NORMAL);
@@ -837,7 +856,8 @@ public final class YuelCall {
                 + " · 画面帧 " + framesVideoIn + "/音频帧 " + framesAudioIn
                 + " · 解码失败 " + decodeFail + " · 超限丢弃 " + frameDrop
                 + " · 摄像头 " + cameraDiag + "(" + cameraStarts + "/" + cameraErrors + ")"
-                + (K_SCREEN.equals(kind) ? " · " + screenStatus() : "");
+                + (K_SCREEN.equals(kind) ? " · " + screenStatus() : "")
+                + " · " + callUiStatus();
     }
     public static String stateLabel(String st) {
         if ("inviting".equals(st)) return "正在呼叫";
