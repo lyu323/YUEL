@@ -32,7 +32,7 @@ ui = {n: java('ui/' + n + '.java') for n in
        'CameraScanActivity','YuelIcons','FilesActivity','YuelDress','YuelPreview','CallActivity']}
 data = {n: java('data/' + n + '.java') for n in
         ['YuelDb','YuelRepo','YuelBus','YuelModels','YuelStorage']}
-net = {n: java('net/' + n + '.java') for n in ['YuelTransport','YuelQr','YuelRouter','YuelBt','YuelNotify','YuelService','YuelBootReceiver','YuelCall']}
+net = {n: java('net/' + n + '.java') for n in ['YuelTransport','YuelQr','YuelRouter','YuelBt','YuelNotify','YuelService','YuelBootReceiver','YuelCall','YuelProjectionService']}
 app = java('core/YuelApp.java')
 man = rd('app/src/main/AndroidManifest.xml')
 bg = rd('app/build.gradle')
@@ -485,7 +485,8 @@ chk('前台常驻服务与开机恢复', 'class YuelService' in net['YuelService
 chk('前台服务权限与类型', all(('android.permission.'+p) in man for p in
     ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_DATA_SYNC','FOREGROUND_SERVICE_MEDIA_PROJECTION',
      'RECEIVE_BOOT_COMPLETED','RECORD_AUDIO','CAMERA'])
-    and 'foregroundServiceType="dataSync|mediaProjection"' in man)
+    and 'foregroundServiceType="dataSync"' in man
+    and 'foregroundServiceType="mediaProjection"' in man)
 chk('App 与页面唤醒链路', 'YuelService.ensure(app)' in app
     and 'wakeLink()' in ui['MainActivity'] and 'wakeLink()' in ui['ChatActivity'])
 chk('未送达不再永久丢弃', "COALESCE(attempts,0)<8" not in data['YuelDb']
@@ -612,11 +613,15 @@ chk('相册视频首帧与预览', 'YuelPreview.videoThumb(' in ui['FeatureActiv
 chk('聊天气泡点开大图', 'YuelPreview.show(c, previewPath, previewName)' in ui['UiKit'])
 chk('通话引擎媒体能力', all(k in net['YuelCall'] for k in
     ['MEDIA_PORT = 19879','AudioRecord','AudioTrack','android.hardware.Camera','YuvImage',
+     'bindLocalPreview(','screenThread',
      'MediaProjection','ImageReader','createVirtualDisplay','setPreviewCallbackWithBuffer','DatagramSocket']))
 chk('通话信令状态机', all(k in net['YuelCall'] for k in
     ['"invite"','"accept"','"reject"','"end"','"switch"','invite(','accept()','hangup()'])
     and '"call".equals(t)' in data['YuelRepo'])
 chk('来电全屏通知', 'showCall(' in net['YuelNotify'] and 'setFullScreenIntent(pi, true)' in net['YuelNotify'])
+chk('屏幕共享专用前台服务', all(k in net['YuelProjectionService'] for k in
+    ['FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION','startForeground(','NotificationChannel','ensure('])
+    and 'YuelProjectionService.ensure(' in ui['CallActivity'])
 chk('通话页与屏幕共享', all(k in ui['CallActivity'] for k in
     ['TextureView','SurfaceTexture','createScreenCaptureIntent','startScreen(','switchKind(',
      'YuelCall.Listener','onRemoteFrame','setMuted']))

@@ -45,7 +45,9 @@
 
         <service android:name="com.yuel.app.net.YuelService"
             android:exported="false" android:stopWithTask="false"
-            android:foregroundServiceType="dataSync|mediaProjection"/>
+            android:foregroundServiceType="dataSync"/>
+        <service android:name="com.yuel.app.net.YuelProjectionService"
+            android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <receiver android:name="com.yuel.app.net.YuelBootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

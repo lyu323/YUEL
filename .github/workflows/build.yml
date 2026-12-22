@@ -76,7 +76,7 @@ jobs:
                 'YUELF|','yuel_media','YuelService','Lcom/yuel/app/ui/UiKit;',
                 'Lcom/yuel/app/ui/WalletActivity;','Lcom/yuel/app/ui/ChatActivity;',
                 'Lcom/yuel/app/net/YuelCall;','Lcom/yuel/app/ui/CallActivity;',
-                'Lcom/yuel/app/ui/YuelPreview;','Lcom/yuel/app/net/YuelNotify;',
+                'Lcom/yuel/app/ui/YuelPreview;','Lcom/yuel/app/net/YuelNotify;','Lcom/yuel/app/net/YuelProjectionService;',
                 'CREATE TABLE purses','P_PENDING','PURSE_EXPIRE_MS','dress_bubble',
                 'dress_frame','dress_theme','dress_pendant','yuel_media',
                 'android.permission.RECORD_AUDIO','MEDIA_PORT']

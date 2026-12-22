@@ -60,7 +60,9 @@ public final class YuelCall {
     private HandlerThread camThread; private Handler camHandler;
     private volatile int cameraFacing = -1;
     private MediaProjection projection; private ImageReader imageReader; private VirtualDisplay vd;
-    private Handler screenHandler; private volatile boolean screenOn = false;
+    private Handler screenHandler; private HandlerThread screenThread;
+    private volatile SurfaceTexture localTexture;
+    private volatile boolean screenOn = false;
     private final Handler main = new Handler(Looper.getMainLooper());
     private YuelCall() {}
 
@@ -142,7 +144,7 @@ public final class YuelCall {
         });
         final Handler h = camHandler;
         h.post(new Runnable() {
-            @Override public void run() { openCameraById(null); }
+            @Override public void run() { openCameraById(localTexture); }
         });
     }
     private void openCameraById(SurfaceTexture st) {
@@ -163,7 +165,8 @@ public final class YuelCall {
             android.hardware.Camera.Parameters pm = camera.getParameters();
             pm.setPreviewSize(320, 240); pm.setPreviewFormat(android.graphics.ImageFormat.NV21);
             camera.setParameters(pm);
-            camera.setPreviewTexture(st != null ? st : new SurfaceTexture(11));
+            camera.setPreviewTexture(st != null ? st
+                    : (localTexture != null ? localTexture : new SurfaceTexture(11)));
             final byte[] buf = new byte[320 * 240 * 3 / 2];
             camera.setPreviewCallbackWithBuffer(new android.hardware.Camera.PreviewCallback() {
                 @Override public void onPreviewFrame(byte[] data, android.hardware.Camera cam) {
@@ -322,10 +325,23 @@ public final class YuelCall {
     /** 本地摄像头采集：NV21 → JPEG 逐帧发往对端；SurfaceTexture 由通话页的 TextureView 提供 */
     public void startCamera(final SurfaceTexture st) {
         if (camera != null || c == null) return;
+        localTexture = st;
         camThread = new HandlerThread("yuel-cam"); camThread.start();
         camHandler = new Handler(camThread.getLooper());
         camHandler.post(new Runnable() {
             @Override public void run() { openCameraById(st); }
+        });
+    }
+    /** 通话页 TextureView 就绪后绑定本地预览；摄像头已开时重新挂上预览纹理 */
+    public void bindLocalPreview(final SurfaceTexture st) {
+        localTexture = st;
+        if (camera == null) { startCamera(st); return; }
+        if (camHandler == null) return;
+        camHandler.post(new Runnable() {
+            @Override public void run() {
+                try { if (camera != null) { camera.stopPreview(); camera.setPreviewTexture(st); camera.startPreview(); } }
+                catch (Throwable ignored) {}
+            }
         });
     }
     /** 屏幕共享：MediaProjection 用户授权后由 VirtualDisplay + ImageReader 逐帧采集 */
@@ -339,7 +355,8 @@ public final class YuelCall {
             vd = mp.createVirtualDisplay("yuel-share", width, height, dpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     imageReader.getSurface(), null, null);
-            screenHandler = new Handler(camThread != null ? camThread.getLooper() : Looper.getMainLooper());
+            screenThread = new HandlerThread("yuel-screen"); screenThread.start();
+            screenHandler = new Handler(screenThread.getLooper());
             screenOn = true;
             imageReader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override public void onImageAvailable(ImageReader reader) {
@@ -375,6 +392,8 @@ public final class YuelCall {
         try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
         try { if (projection != null) projection.stop(); } catch (Throwable ignored) {}
         vd = null; imageReader = null; projection = null;
+        try { if (screenThread != null) screenThread.quitSafely(); } catch (Throwable ignored) {}
+        screenThread = null; screenHandler = null;
     }
     private synchronized void stopMedia() {
         mediaRunning = false;

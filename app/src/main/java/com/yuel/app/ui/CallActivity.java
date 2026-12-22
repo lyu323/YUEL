@@ -80,7 +80,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         local.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
                 if (YuelCall.get().active() && YuelCall.K_VIDEO.equals(YuelCall.get().kind()))
-                    YuelCall.get().startCamera(st);
+                    YuelCall.get().bindLocalPreview(st);
             }
             @Override public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {}
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture s) { return true; }
@@ -171,6 +171,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         super.onActivityResult(req, res, data);
         if (req == REQ_SCREEN && res == RESULT_OK && data != null) {
             try {
+                com.yuel.app.net.YuelProjectionService.ensure(CallActivity.this);
                 MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
                 DisplayMetrics dm = getResources().getDisplayMetrics();
                 int w = dm.widthPixels, hh = dm.heightPixels;
@@ -196,6 +197,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     @Override public void onRemoteFrame(Bitmap bm) { remote.setImageBitmap(bm); }
     @Override protected void onDestroy() {
         h.removeCallbacks(tick);
+        try { stopService(new Intent(this, com.yuel.app.net.YuelProjectionService.class)); }
+        catch (Throwable ignored) {}
         YuelCall.get().setListener(null);
         super.onDestroy();
     }
