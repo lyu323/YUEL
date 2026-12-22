@@ -137,6 +137,8 @@ public final class YuelCall {
     public String state() { return state; }
     public String callId() { return callId; }
     public String peerIp() { return peerIp; }
+    /** 3.14.0 「添加通话」需要排除当前对端 */
+    public String peerId() { return peerId; }
     public String peerName() { return caller; }
     /** 去电时显示真实对端名（从 peers 表取），取不到退回 ID */
     public String peerNameSafe() {

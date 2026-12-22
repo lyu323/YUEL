@@ -1131,7 +1131,7 @@ chk('质量胶囊真实刷新', all(k in ui['CallActivity'] for k in
     ['refreshQuality()','YuelCall.get().mediaQuality()','YuelCall.get().qualityLabel()',
      'qualityPill.setTextColor(fg)','qualityPill.setText(label)']))
 chk('添加通话真实可用', all(k in ui['CallActivity'] for k in
-    ['private void addCall()','activePeers()','YuelCall.get().hangup()',
+    ['private void addCall()','activePeers()','public String peerId()','YuelCall.get().hangup()',
      'YuelCall.get().invite(CallActivity.this, p.id','startActivity(i)','暂未发现其他']))
 chk('诊断可复制弹层', all(k in ui['CallActivity'] for k in
     ['private void showDiagnostics()','setTitle("链路诊断','"复制"','CLIPBOARD_SERVICE'])
