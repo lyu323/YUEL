@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""YUEL 2.8.0 静态审计：真实全功能/相机扫码/双图标/裁剪图标/两核心系统/CI 契约。"""
+"""YUEL 2.9.0 静态审计：真实全功能/相机扫码/双图标/裁剪图标/两核心系统/CI 契约。"""
 import os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JAVA = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'com', 'yuel', 'app')
@@ -29,10 +29,10 @@ ui = {n: java('ui/' + n + '.java') for n in
       ['MainActivity','ChatActivity','ChannelActivity','SecurityActivity','SettingsActivity',
        'UiKit','YuelIconSwitcher','QrActivity','ScanActivity','AddFriendActivity',
        'CreateActivity','TransferActivity','WalletActivity','FeatureActivity',
-       'CameraScanActivity','YuelIcons','FilesActivity']}
+       'CameraScanActivity','YuelIcons','FilesActivity','YuelDress']}
 data = {n: java('data/' + n + '.java') for n in
         ['YuelDb','YuelRepo','YuelBus','YuelModels','YuelStorage']}
-net = {n: java('net/' + n + '.java') for n in ['YuelTransport','YuelQr','YuelRouter','YuelBt','YuelNotify']}
+net = {n: java('net/' + n + '.java') for n in ['YuelTransport','YuelQr','YuelRouter','YuelBt','YuelNotify','YuelService','YuelBootReceiver']}
 app = java('core/YuelApp.java')
 man = rd('app/src/main/AndroidManifest.xml')
 bg = rd('app/build.gradle')
@@ -49,7 +49,7 @@ for f in ['build.gradle','settings.gradle','gradle.properties','README.md','LICE
 chk('仓库名 YUEL', 'rootProject.name = "YUEL"' in rd('settings.gradle'))
 chk('应用名 YUEL', '<string name="app_name">YUEL</string>' in res('values/strings.xml'))
 chk('新包名避免签名冲突', "applicationId 'com.yuel.yuel'" in bg)
-chk('版本 2.8.0', "versionName '2.8.0'" in bg and 'versionCode 10' in bg)
+chk('版本 2.9.0', "versionName '2.9.0'" in bg and 'versionCode 11' in bg)
 chk('compileSdk 34', 'compileSdk 34' in bg)
 chk('Material / drawerlayout / zxing', 'material:1.11.0' in bg and 'drawerlayout:1.1.1' in bg and 'zxing:core:3.5.3' in bg)
 chk('无旧项目残留', 'yuegchat' not in bg.lower() and 'yuegchat' not in man.lower())
@@ -84,7 +84,8 @@ chk('接收线程', 'udpLoop' in net['YuelTransport'] and 'tcpLoop' in net['Yuel
 chk('文件真实收', 'FileOutputStream' in net['YuelTransport'] and 'onFileReceived' in net['YuelTransport'])
 chk('文件真实发', 'sendFile(' in net['YuelTransport'] and 'writeUTF' in net['YuelTransport'])
 chk('ZXing 生成二维码', 'QRCodeWriter' in net['YuelQr'] and 'MultiFormatReader' in net['YuelQr'])
-chk('YUEL 二维码协议', 'YUEL:ADD:' in ui['QrActivity'] and 'YUEL:PAY:' in ui['WalletActivity'])
+chk('YUEL 二维码协议', 'YUEL:ADD:' in ui['QrActivity'] and 'YuelQr.signedPay' in ui['WalletActivity']
+    and 'YUEL:PAY:' in net['YuelQr'])
 chk('扫码真实解析', 'YuelQr.decode' in ui['ScanActivity'] and 'onActivityResult' in ui['ScanActivity'])
 chk('网络权限', all(('android.permission.'+p) in man for p in ['INTERNET','CHANGE_WIFI_MULTICAST_STATE','ACCESS_WIFI_STATE']))
 
@@ -107,7 +108,7 @@ chk('Application 串行 init', 'YecRuntime.init(app)' in app and 'YuelRepo.get(t
 
 # 5) YU盾
 chk('YUS 签名', 'YUS/1.0.0' in yus['YuShield'])
-chk('YUS 报告 12 项', 'r.size() == 12' in yus['YuShield'] and yus['YuShield'].count('r.add(') >= 12)
+chk('YUS 报告 13 项', 'r.size() >= 13' in yus['YuShield'] and yus['YuShield'].count('r.add(') >= 13)
 chk('YEC×YUS 联动', 'Yec.selfTest(c)' in yus['YuShield'])
 chk('三级语义色', 'LEVEL_SAFE' in yus['YuShieldPolicy'] and '0xFF07C160' in yus['YuShieldPolicy'])
 chk('能力边界 11 条', 'dangerCount() == 11' in yus['YuShieldBoundary'])
@@ -153,7 +154,7 @@ chk('CI 名称', 'name: build-yuel' in ci)
 chk('CI 编译', '$GRADLE assembleRelease' in ci)
 chk('CI 签名', 'signing/yuel.jks' in ci)
 chk('CI 审计', 'tools/yuel_audit.py' in ci)
-chk('CI 自查真实常量', 'YuelTransport/2.8.0' in ci and 'YUEL:ADD' in ci)
+chk('CI 自查真实常量', 'YuelTransport/2.9.0' in ci and 'YUEL:ADD' in ci)
 chk('CI 产物提交', 'YUEL.apk' in ci and '[skip ci]' in ci)
 
 # 9) 2.1.0 专项：签名修复 / 裁剪图标 / 相机扫码 / 全功能
@@ -191,10 +192,10 @@ chk('保留图五抽屉结构', all(x in ui['MainActivity'] for x in
 chk('消息长按收藏/转发', 'favoriteMessage' in ui['ChatActivity'] and 'forward(' in ui['ChatActivity'])
 chk('夜间与资料真实持久化', 'setSetting("night"' in ui['SettingsActivity']
     and 'updateProfile' in data['YuelRepo'])
-chk('CI 产物信息 2.8.0', 'YUEL 2.8.0 编译产物' in ci)
+chk('CI 产物信息 2.9.0', 'YUEL 2.9.0 编译产物' in ci)
 
 # 10) 2.2.0 专项：收消息/扫码/演示数据清理/图7图标/两系统完善
-chk('DB v4 与送达列', 'VER = 4' in data['YuelDb'] and 'delivered INTEGER DEFAULT 0' in data['YuelDb'])
+chk('DB v5 与送达列', 'VER = 5' in data['YuelDb'] and 'delivered INTEGER DEFAULT 0' in data['YuelDb'])
 chk('seed 无演示行', 'c_lin' not in data['YuelDb'].split('private void seed')[1].split('private static String identitySeed')[0]
     or 'DELETE FROM conversations WHERE id IN' not in data['YuelDb'])
 chk('seed 不写演示会话/联系人/动态', all(x not in data['YuelDb'].split('private void seed')[1].split('private static String identitySeed')[0]
@@ -230,10 +231,10 @@ chk('动态页接真实功能入口', 'fillFeatureGroup' in ui['MainActivity'] a
 chk('统一头像配色', 'FFEDF2FC' in res('drawable/bg_avatar_0.xml') and 'FFEDF2FC' in res('drawable/bg_avatar_5.xml'))
 chk('YU盾 报告覆盖链路', '局域网链路与扫码' in yus['YuShield'] and 'YuelTransport.get().status()' in yus['YuShield'])
 chk('通知权限', 'POST_NOTIFICATIONS' in man and 'POST_NOTIFICATIONS' in ui['MainActivity'])
-chk('CI 自查 2.8.0 常量', "'YuelTransport/2.8.0'" in ci)
+chk('CI 自查 2.9.0 常量', "'YuelTransport/2.9.0'" in ci)
 
 # 11) 2.3.0 专项：单向不可达/红标/图标去方块/四大系统/蓝牙/两系统加强
-chk('DB v4 与包存储/重试列', 'VER = 4' in data['YuelDb'] and 'packet TEXT' in data['YuelDb']
+chk('DB v5 与包存储/重试列', 'VER = 5' in data['YuelDb'] and 'packet TEXT' in data['YuelDb']
     and 'attempts INTEGER DEFAULT 0' in data['YuelDb'])
 chk('扫码记录表', 'CREATE TABLE scans' in data['YuelDb'] and 'addScan(' in data['YuelDb'])
 chk('未送达包查询与重试计数', 'undelivered(' in data['YuelDb'] and 'markAttempt(' in data['YuelDb']
@@ -251,7 +252,8 @@ chk('透明导航图标（无方块）', os.path.exists(os.path.join(RES,'drawab
     and 'rgba' not in res('values/strings.xml'))
 chk('扫码多尺度/裁剪/旋转', all(x in net['YuelQr'] for x in ['decodeSmart','createScaledBitmap','postRotate','POST_NOTIFICATIONS' if False else 'RGBLuminanceSource']))
 chk('二维码保存到相册', 'saveToAlbum(' in net['YuelQr'] and 'MediaStore.Images.Media.EXTERNAL_CONTENT_URI' in net['YuelQr'])
-chk('四类二维码生成', all(x in ui['QrActivity'] for x in ['YUEL:ADD:','YUEL:PAY:','YUEL:JOIN:','YUEL:MSG:']))
+chk('五类二维码生成', all(x in ui['QrActivity'] for x in ['YUEL:ADD:','YUEL:JOIN:','YUEL:MSG:','YUEL:CARD:'])
+    and 'signedPay' in ui['QrActivity'] and '卡券' in ui['QrActivity'])
 chk('扫码记录/手动输入', 'renderHistory()' in ui['ScanActivity'] and 'manual()' in ui['ScanActivity']
     and 'YuelRouter.apply' in ui['ScanActivity'])
 chk('协议路由 5 类 + 记库', all(x in net['YuelRouter'] for x in ['YUEL:ADD:','YUEL:PAY:','YUEL:JOIN:','YUEL:MSG:','YUEL:CARD:'])
@@ -269,7 +271,7 @@ chk('链路诊断页', 'diagnostics' in ui['FeatureActivity'] and 'retryUndelive
 chk('YEC 三态与幂等自检', '防重放三态判定' in yec['Yec'] and '共享密钥重发幂等 KAT' in yec['Yec']
     and 'inspect(' in yec['YecReplayWindow'] and 'OPEN_DUP' in yec['YecCrypto'])
 chk('YU盾 报告覆盖蓝牙/钱包/扫码', '蓝牙 RFCOMM' in yus['YuShield'] and '钱包：本地账本' in yus['YuShield'])
-chk('安全页表数/版本同步', 'SQLite 11 表' in ui['SecurityActivity'] and 'YUEL 2.8.0' in ui['SecurityActivity'])
+chk('安全页表数/版本同步', 'SQLite 11 表' in ui['SecurityActivity'] and 'YUEL 2.9.0' in ui['SecurityActivity'])
 
 # 12) 2.4.0 专项：透明功能图标/导航换图/免流量删除/充值/设置精简/稳定性/聊天 UI/两系统
 def rgba(p):
@@ -314,7 +316,7 @@ chk('聊天时间分隔与真会话操作', '5 * 60 * 1000L' in ui['ChatActivity
     and 'private void more()' in ui['ChatActivity'] and 'btn_more' in ui['ChatActivity'])
 chk('聊天输入栏与状态细化', '发消息…' in res('layout/activity_chat.xml')
     and 'chat_state' in res('layout/activity_chat.xml') and 'updateState()' in ui['ChatActivity'])
-chk('气泡圆角与送达标志位置', 'round(mine ? brand() : surface(), 16)' in ui['UiKit']
+chk('气泡圆角与送达标志位置', 'YuelDress.bubble(c, mine, 16)' in ui['UiKit']
     and '放在气泡与头像之间' in ui['UiKit'])
 chk('CI 自查护栏 V3 常量', "'yec-stability-v3/1.0.0'" in ci)
 
@@ -333,17 +335,20 @@ chk('扫码震动反馈', 'HapticFeedbackConstants' in ui['CameraScanActivity']
 chk('闪光灯状态变色', 'torch ? 0xFFFFB020' in ui['CameraScanActivity'])
 chk('扫码新增手动输入/我的二维码入口', 'private void manual()' in ui['CameraScanActivity']
     and 'getBooleanExtra("manual"' in ui['ScanActivity'] and 'new Intent(CameraScanActivity.this, QrActivity.class)' in ui['CameraScanActivity'])
-chk('钱包渐变余额卡', 'GradientDrawable.Orientation.TL_BR' in ui['WalletActivity']
-    and '可用余额（本地账本）' in ui['WalletActivity'] and 'ic_feat_wallet' in ui['WalletActivity'])
-chk('钱包三列统计与圆形操作', 'private TextView statItem(' in ui['WalletActivity']
-    and 'private LinearLayout circleAction(' in ui['WalletActivity'] and 'statTop' in ui['WalletActivity'])
+chk('钱包渐变总资产卡', 'GradientDrawable.Orientation.TL_BR' in ui['WalletActivity']
+    and '总资产（元）' in ui['WalletActivity'] and '可用余额（本地账本）' in ui['WalletActivity']
+    and '本月支出' in ui['WalletActivity'])
+chk('钱包四宫格与圆环', 'private LinearLayout quickItem(' in ui['WalletActivity']
+    and 'circleOutline(' in ui['WalletActivity'] and '查看全部账单' in ui['WalletActivity'])
 chk('钱包圆角输入卡', 'private LinearLayout inputRow()' in ui['WalletActivity']
     and 'private EditText field(' in ui['WalletActivity'] and '¥' in ui['WalletActivity'])
-chk('钱包流水筛选', 'int filter = 0' in ui['WalletActivity'] and 'String[] names = {"全部", "收入", "支出", "充值"}' in ui['WalletActivity'])
+chk('钱包流水筛选', 'int filter = 0' in ui['WalletActivity']
+    and 'String[] names = {"全部", "收入", "支出", "充值"}' in ui['WalletActivity'])
 chk('钱包复制账单新功能', 'private void copyBill()' in ui['WalletActivity'] and 'ClipboardManager' in ui['WalletActivity']
     and 'YUEL 本地账本（不涉真实资金）' in ui['WalletActivity'])
 chk('钱包流水彩色行与正负色', 'top ? 0xFF9B6BFF : GREEN' in ui['WalletActivity']
-    and 'String.format(Locale.CHINA, "%.2f", w.amount)' in ui['WalletActivity'])
+    and 'String.format(Locale.CHINA, "%.2f", w.amount)' in ui['WalletActivity']
+    and 'private LinearLayout billRow(' in ui['WalletActivity'])
 chk('UI 渲染兜底 guardUi 接入', 'YecStabilityGuard.guardUi' in ui['WalletActivity']
     and 'YecStabilityGuard.guardUi' in ui['CameraScanActivity'])
 chk('护栏 V2 增强 UI 安全执行', 'public static void guardUi(' in yec['YecStabilityGuard']
@@ -355,8 +360,8 @@ chk('UiKit 全局圆角与卡片描边', 'round(surface(), 16)' in ui['UiKit'] a
     and 'round(color, 14)' in ui['UiKit'])
 chk('新增矢量图标', all(os.path.exists(os.path.join(RES,'drawable',n+'.xml'))
     for n in ['ic_torch','ic_qrcode','ic_keyboard','ic_copy']))
-chk('版本全链路 2.8.0', "versionName '2.8.0'" in bg and 'YuelTransport/2.8.0' in net['YuelTransport']
-    and 'YUEL 2.8.0' in ui['SecurityActivity'] and 'YUEL 2.8.0 编译产物' in ci)
+chk('版本全链路 2.9.0', "versionName '2.9.0'" in bg and 'YuelTransport/2.9.0' in net['YuelTransport']
+    and 'YUEL 2.9.0' in ui['SecurityActivity'] and 'YUEL 2.9.0 编译产物' in ci)
 
 # 14) 2.6.0 专项：聊天 UI 修复 / 蓝牙双链路 / 六页颜值 / 真实文件系统 / 稳定性
 chk('聊天气泡 weight 容器防长链接截断', 'holder.setLayoutParams(hp)' in ui['UiKit']
@@ -366,7 +371,7 @@ chk('聊天链接可点与换行策略', 'Linkify.addLinks' in ui['UiKit'] and '
 chk('聊天图片真实缩略图', 'YecStabilityGuard.guardBitmap(path' in ui['UiKit'])
 chk('聊天输入栏麦克风与加号', 'ic_mic' in res('layout/activity_chat.xml')
     and 'btn_plus' in res('layout/activity_chat.xml') and os.path.exists(os.path.join(RES,'drawable','ic_plus.xml')))
-chk('聊天胶囊时间分隔与 + 号真实功能', '999' in ui['ChatActivity'] and 'private void plusMenu()' in ui['ChatActivity']
+chk('聊天胶囊时间分隔与 + 号真实功能', '999' in ui['ChatActivity'] and 'private void togglePlus()' in ui['ChatActivity']
     and 'sendPickedImage(' in ui['ChatActivity'])
 chk('聊天渲染接入 guardUi', 'YecStabilityGuard.guardUi' in ui['ChatActivity'])
 chk('蓝牙异步写队列', 'LinkedBlockingQueue<String> queue' in net['YuelBt']
@@ -404,8 +409,8 @@ chk('YU盾 报告覆盖 2.6.0 真实系统', '真实文件系统' in yus['YuShie
 chk('媒体与通讯录权限', all(x in man for x in ['READ_MEDIA_VIDEO','READ_MEDIA_AUDIO','READ_CONTACTS']))
 
 # 15) 双链路补发增强
-chk('对端上线即补发未送达', 'retryUndelivered(); } catch (Throwable ignored)' in data['YuelRepo']
-    and 'j.optInt("reply", 0) == 1 || bt' in data['YuelRepo'])
+chk('对端上线即补发未送达', 'retryUndelivered(effIp)' in data['YuelRepo']
+    and 'retryUndelivered(String targetIp)' in data['YuelRepo'] and 'wakeLink()' in data['YuelRepo'])
 chk('未送达补发窗口 24h', '24 * 60 * 60 * 1000L' in data['YuelRepo'])
 
 # 16) 2.7.0 专项：抽屉精简 / 表情页 / 设置页 / 通知开关 / 两系统
@@ -472,7 +477,60 @@ chk('YEC 自检新增 App 存储口径', 'App 作用域存储口径' in yec['Yec
 chk('YU盾 报告覆盖 2.8.0', '2.8.0 存储改为 App 作用域' in yus['YuShield']
     and '个性装扮页分类' in yus['YuShield'] and 'guardUi 覆盖装扮局部刷新' in yus['YuShield'])
 
-print('== YUEL 2.8.0 静态审计 ==')
+# 18) 2.9.0 专项：送达修复 / 加号面板 / 钱包重制 / 二维码 / 装扮 / 两系统
+chk('前台常驻服务与开机恢复', 'class YuelService' in net['YuelService']
+    and 'startForeground(' in net['YuelService'] and 'START_STICKY' in net['YuelService']
+    and 'onTaskRemoved' in net['YuelService'] and 'YuelBootReceiver' in net['YuelBootReceiver']
+    and 'com.yuel.app.net.YuelService' in man and 'stopWithTask="false"' in man)
+chk('前台服务权限与类型', all(('android.permission.'+p) in man for p in
+    ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_DATA_SYNC','RECEIVE_BOOT_COMPLETED'])
+    and 'foregroundServiceType="dataSync"' in man)
+chk('App 与页面唤醒链路', 'YuelService.ensure(app)' in app
+    and 'wakeLink()' in ui['MainActivity'] and 'wakeLink()' in ui['ChatActivity'])
+chk('未送达不再永久丢弃', "COALESCE(attempts,0)<8" not in data['YuelDb']
+    and 'last_attempt INTEGER DEFAULT 0' in data['YuelDb']
+    and 'undelivered(long since, long now)' in data['YuelDb']
+    and 'resetBackoff()' in data['YuelDb'] and 'pendingCount()' in data['YuelDb'])
+chk('子网定向广播', 'subnetBroadcast()' in net['YuelTransport']
+    and 'getDhcpInfo()' in net['YuelTransport'] and '255.255.255.255' in net['YuelTransport'])
+chk('链路状态含待送达数', 'pendingCount()' in net['YuelTransport'] and 'YuelTransport/2.9.0' in net['YuelTransport'])
+chk('加号面板容器与分页', 'plus_panel' in res('layout/activity_chat.xml')
+    and 'private void setupPlusPanel()' in ui['ChatActivity'] and 'goPlusPage(' in ui['ChatActivity']
+    and 'private LinearLayout pageOne()' in ui['ChatActivity'] and 'private LinearLayout pageTwo()' in ui['ChatActivity'])
+chk('面板 4 大卡 + 2 行 4 列', '相录' in ui['ChatActivity'] and '语音通话' in ui['ChatActivity']
+    and '相册' in ui['ChatActivity'] and '转账' in ui['ChatActivity'] and '视频' in ui['ChatActivity']
+    and 'r * 4 + c' in ui['ChatActivity'])
+chk('面板真实系统能力', all(k in ui['ChatActivity'] for k in
+    ['MediaStore.ACTION_IMAGE_CAPTURE','FileProvider.getUriForFile','LocationManager',
+     'sendUri(','TransferActivity.class','moneyDialog(']))
+chk('面板图标资源', all(os.path.exists(os.path.join(RES,'drawable',n+'.xml')) for n in
+    ['ic_attach_album','ic_attach_camera','ic_attach_phone','ic_attach_pin','ic_attach_file',
+     'ic_attach_hongbao','ic_attach_transfer','ic_attach_mic','ic_attach_video']))
+chk('相机 FileProvider 与授权', 'com.yuel.yuel.fileprovider' in man and 'file_paths' in man
+    and os.path.exists(os.path.join(RES,'xml','file_paths.xml')))
+chk('钱包真实数据口径', all(k in ui['WalletActivity'] for k in
+    ['r.balance()','r.monthExpense()','r.cardCount()','r.rechargeTotal()','r.walletRechargeCount()'])
+    and 'private void drawRecent()' in ui['WalletActivity'])
+chk('钱包真实统计门面', all(k in data['YuelRepo'] for k in
+    ['public double monthExpense()','public int cardCount()','public int walletCount()']))
+chk('二维码签名与协议识别', all(k in net['YuelQr'] for k in
+    ['signedPay(','verifyPay(','encodeStyled(','kindOf(','selfTest(']))
+chk('扫码幂等与签名校验', 'verifyPay(s)' in net['YuelRouter']
+    and 'recentScan(' in net['YuelRouter'] and 'IDEMPOTENT_MS' in net['YuelRouter'])
+chk('路由协议 5 类常量', all(x in net['YuelRouter'] for x in
+    ['YUEL:ADD:','YUEL:PAY:','YUEL:JOIN:','YUEL:MSG:','YUEL:CARD:']))
+chk('扫码幂等 DB 支撑', 'recentScan(String content, long since)' in data['YuelDb'])
+chk('装扮真正生效', 'class YuelDress' in ui['YuelDress']
+    and 'YuelDress.bubble(' in ui['UiKit'] and 'dressAvatar(' in ui['UiKit']
+    and 'YuelDress.frame(' in ui['MainActivity'] and 'YuelDress.label(' in ui['MainActivity'])
+chk('装扮自检与状态', 'public static boolean selfTest(' in ui['YuelDress']
+    and 'public static String status(' in ui['YuelDress'] and 'YuelDress.status(c)' in yus['YuShield'])
+chk('YEC 自检新增三项契约', all(k in yec['Yec'] for k in
+    ['未送达补发退避契约','二维码签名与编解码契约','装扮生效映射契约']))
+chk('YU盾 报告覆盖 2.9.0', '2.9.0 前台常驻服务' in yus['YuShield']
+    and '系统与链路守护' in yus['YuShield'] and 'r.size() >= 13' in yus['YuShield'])
+
+print('== YUEL 2.9.0 静态审计 ==')
 print('检查 %d 项 · 失败 %d' % (ok_n, len(fail)))
 if fail:
     for x in fail: print('  ✘', x)

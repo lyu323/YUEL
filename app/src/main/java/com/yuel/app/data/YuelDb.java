@@ -13,7 +13,7 @@ import java.util.UUID;
 /** YUEL 2.0.0 真实持久化：7 张 SQLite 表 + 首次启动落库初始数据。 */
 public final class YuelDb extends SQLiteOpenHelper {
     public static final String NAME = "yuel.db";
-    public static final int VER = 4;
+    public static final int VER = 5;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -67,6 +67,12 @@ public final class YuelDb extends SQLiteOpenHelper {
         if (a < 4) {
             try { d.execSQL("ALTER TABLE messages ADD COLUMN packet TEXT"); } catch (Exception ignored) {}
             try { d.execSQL("ALTER TABLE messages ADD COLUMN attempts INTEGER DEFAULT 0"); } catch (Exception ignored) {}
+            d.execSQL("CREATE TABLE IF NOT EXISTS scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
+        }
+        if (a < 5) {
+            // 2.9.0：退避时间戳，补发不再因固定 attempts 上限被永久丢弃
+            try { d.execSQL("ALTER TABLE messages ADD COLUMN last_attempt INTEGER DEFAULT 0"); }
+            catch (Exception ignored) {}
             d.execSQL("CREATE TABLE IF NOT EXISTS scans(id TEXT PRIMARY KEY, content TEXT, kind TEXT, result TEXT, ts INTEGER)");
         }
     }
@@ -199,14 +205,32 @@ public final class YuelDb extends SQLiteOpenHelper {
         return out;
     }
     /** 未确认送达、仍在重试窗口内的本端消息包（含原始 JSON，供幂等重发） */
-    public synchronized Cursor undelivered(long since) {
+    /** 2.9.0 送达契约：24h 内的未确认包永不永久丢弃，只按 attempts 做 3s→10s→60s 指数退避。
+     *  这样对端离线/后台被杀/滑掉后台后再上线，消息仍能被补发。 */
+    public synchronized Cursor undelivered(long since, long now) {
         return raw("SELECT id,conv_id,packet,COALESCE(attempts,0) FROM messages"
                 + " WHERE mine=1 AND COALESCE(delivered,0)=0 AND packet IS NOT NULL"
-                + " AND ts>=? AND COALESCE(attempts,0)<8 ORDER BY ts ASC LIMIT 30",
-                new String[]{String.valueOf(since)});
+                + " AND ts>=? AND COALESCE(last_attempt,0) <= ? - "
+                + "(CASE WHEN COALESCE(attempts,0)<3 THEN 3000"
+                + " WHEN COALESCE(attempts,0)<12 THEN 10000 ELSE 60000 END)"
+                + " ORDER BY ts ASC LIMIT 40",
+                new String[]{String.valueOf(since), String.valueOf(now)});
     }
     public synchronized void markAttempt(String id) {
-        exec("UPDATE messages SET attempts=COALESCE(attempts,0)+1 WHERE id=?", id);
+        exec("UPDATE messages SET attempts=COALESCE(attempts,0)+1, last_attempt=? WHERE id=?",
+                System.currentTimeMillis(), id);
+    }
+    /** 对端重新上线时把该方向待发包的退避清零，立即补发而不必等下一轮退避窗口 */
+    public synchronized void resetBackoff() {
+        exec("UPDATE messages SET last_attempt=0 WHERE mine=1 AND COALESCE(delivered,0)=0"
+                + " AND packet IS NOT NULL");
+    }
+    public synchronized int pendingCount() {
+        Cursor c = raw("SELECT COUNT(*) FROM messages WHERE mine=1 AND COALESCE(delivered,0)=0"
+                + " AND packet IS NOT NULL", null);
+        int n = 0;
+        try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
+        return n;
     }
     public synchronized void savePacket(String id, String packet) {
         exec("UPDATE messages SET packet=? WHERE id=?", packet, id);
@@ -216,6 +240,14 @@ public final class YuelDb extends SQLiteOpenHelper {
         v.put("id", "s_" + newId()); v.put("content", content);
         v.put("kind", kind); v.put("result", result); v.put("ts", System.currentTimeMillis());
         put("scans", v);
+    }
+    /** 同一二维码在窗口期内重复扫描只生效一次，防止收款码重复入账 */
+    public synchronized boolean recentScan(String content, long since) {
+        Cursor c = raw("SELECT COUNT(*) FROM scans WHERE content=? AND ts>=?",
+                new String[]{content, String.valueOf(since)});
+        boolean hit = false;
+        try { if (c.moveToFirst()) hit = c.getInt(0) > 0; } finally { c.close(); }
+        return hit;
     }
     public synchronized Cursor scans() {
         return raw("SELECT content,kind,result,ts FROM scans ORDER BY ts DESC LIMIT 50", null);

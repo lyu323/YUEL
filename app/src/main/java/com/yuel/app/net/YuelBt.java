@@ -20,7 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 
-/** YUEL 2.8.0 蓝牙局域网通信：RFCOMM 服务端监听 + 已配对设备自动连接 +
+/** YUEL 2.9.0 蓝牙局域网通信：RFCOMM 服务端监听 + 已配对设备自动连接 +
  *  与 UDP 完全相同的 JSON/YEC 包走蓝牙链路，收包统一交给 YuelRepo.onPacket。
  *  完善点：每条链路独立异步写出队列（不阻塞调用线程）、链路就绪即互报 HELLO、
  *  peerId↔MAC 绑定、断链 socket 与句柄回收、链路状态可诊断。 */

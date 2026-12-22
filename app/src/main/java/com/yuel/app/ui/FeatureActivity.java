@@ -37,7 +37,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** YUEL 2.8.0 全功能页：所有抽屉/菜单入口都落真实数据或真实系统能力。 */
+/** YUEL 2.9.0 全功能页：所有抽屉/菜单入口都落真实数据或真实系统能力。 */
 public final class FeatureActivity extends Activity implements YuelBus.Listener {
     public static final String KEY = "feature";
     private String feature;

@@ -97,7 +97,7 @@ public final class SettingsActivity extends AppCompatActivity {
         storageRow(card);
         add(card, "关于YUEL", R.drawable.ic_set_info, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                toast("YUEL 2.8.0 · 双链路 / 透明图标 / 扫码与钱包系统");
+                toast("YUEL 2.9.0 · 双链路 / 透明图标 / 扫码与钱包系统");
             }
         }, false);
         list.addView(card);

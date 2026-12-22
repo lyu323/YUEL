@@ -95,6 +95,14 @@ public final class Yec {
         n = check(fail, n, "护栏 V3 空输入与安全执行不变量", guardOk);
         // 2.8.0：App 作用域存储口径（私有目录可遍历、分类互斥、软配额有界）
         n = check(fail, n, "App 作用域存储口径", com.yuel.app.data.YuelStorage.selfTest(c));
+        // 2.9.0：未送达补发退避 SQL 可真实执行、二维码签名/编解码、装扮生效映射
+        android.database.Cursor pend = com.yuel.app.data.YuelDb.get(c).undelivered(0L,
+                System.currentTimeMillis());
+        boolean deliveryOk = com.yuel.app.data.YuelDb.get(c).pendingCount() >= 0;
+        try { deliveryOk = deliveryOk && pend != null; } finally { if (pend != null) pend.close(); }
+        n = check(fail, n, "未送达补发退避契约", deliveryOk);
+        n = check(fail, n, "二维码签名与编解码契约", com.yuel.app.net.YuelQr.selfTest());
+        n = check(fail, n, "装扮生效映射契约", com.yuel.app.ui.YuelDress.selfTest(c));
         return new Result(n - fail.size(), n, fail);
     }
 

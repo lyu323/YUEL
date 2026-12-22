@@ -16,22 +16,24 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.yuel.app.R;
+import com.yuel.app.data.YuelBus;
 import com.yuel.app.data.YuelModels;
 import com.yuel.app.data.YuelRepo;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** 钱包系统（重制 UI）：渐变余额卡 + 三列统计 + 圆形快捷操作 + 圆角输入卡 + 可筛选流水。
- *  本地账本 + 付款/收款/充值 + 收款码 + 扫码付款 + 账单复制 + 流水删除。 */
-public final class WalletActivity extends AppCompatActivity implements com.yuel.app.data.YuelBus.Listener {
+/** 2.9.0 钱包系统（对应参考图）：总资产渐变卡 + 本月支出环 + 四宫格 + 最近交易 + 全部账单。
+ *  所有数字来自 SQLite 真实账本 / 卡包，不写死任何演示金额；收付款、转账、红包、充值、
+ *  收款码、扫码付款、账单复制与流水删除全部接真实能力。 */
+public final class WalletActivity extends AppCompatActivity implements YuelBus.Listener {
     private static final int BRAND = 0xFF2D7DFF, GREEN = 0xFF07C160;
-    private LinearLayout box;
-    private EditText amtInput, noteInput;
-    private TextView balanceText, statIn, statOut, statTop;
+    private LinearLayout box, recentCard;
+    private TextView assetText, balanceText, monthText, cardText, statIn, statOut, statTop;
     private int filter = 0; // 0 全部 1 收入 2 支出 3 充值
 
     @Override protected void onCreate(Bundle b) {
@@ -40,244 +42,220 @@ public final class WalletActivity extends AppCompatActivity implements com.yuel.
         scroll.setBackgroundColor(UiKit.bg());
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dd(16), dd(18), dd(16), dd(26));
+        root.setPadding(dd(16), dd(8), dd(16), dd(28));
         scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
 
-        // 顶栏
+        // 顶栏：返回 + 居中「钱包」+ 右上角卡包
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(0, dd(10), 0, dd(14));
         ImageView back = new ImageView(this); back.setImageResource(R.drawable.ic_back);
         back.setLayoutParams(new LinearLayout.LayoutParams(dd(24), dd(24)));
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { finish(); } });
         top.addView(back);
-        TextView title = UiKit.text(this, "收付款 · 本地账本", 19, UiKit.text(), true);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
-        tlp.leftMargin = dd(12); title.setLayoutParams(tlp); top.addView(title);
-        TextView copy = smallPill("复制账单", 0xFFEAF2FF, BRAND);
-        copy.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { copyBill(); } });
-        top.addView(copy);
-        root.addView(top);
-        root.addView(UiKit.gap(this, 16));
+        TextView title = UiKit.text(this, "钱包", 22, UiKit.text(), true);
+        title.setGravity(Gravity.CENTER);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f)); top.addView(title);
+        ImageView cards = new ImageView(this); cards.setImageResource(R.drawable.ic_attach_file);
+        cards.setLayoutParams(new LinearLayout.LayoutParams(dd(24), dd(24)));
+        cards.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { FeatureActivity.open(WalletActivity.this, "cards"); }
+        });
+        top.addView(cards);
+        root.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
-        // 渐变余额卡
+        // 蓝色渐变总资产卡
         FrameLayout hero = new FrameLayout(this);
         GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF5B9BFF, 0xFF2D7DFF, 0xFF1A63E8});
-        gd.setCornerRadius(dd(20)); hero.setBackground(gd);
-        hero.setPadding(dd(20), dd(22), dd(20), dd(20));
-        LinearLayout heroBody = new LinearLayout(this); heroBody.setOrientation(LinearLayout.VERTICAL);
-        heroBody.addView(UiKit.text(this, "可用余额（本地账本）", 12, 0xCCEAF2FF, false));
-        balanceText = UiKit.text(this, "¥ 0.00", 34, 0xFFFFFFFF, true);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
-        blp.topMargin = dd(6); balanceText.setLayoutParams(blp); heroBody.addView(balanceText);
-        heroBody.addView(UiKit.text(this, "本地账本 · 不涉真实资金", 11, 0xB3FFFFFF, false));
-        hero.addView(heroBody);
-        ImageView icon = new ImageView(this); icon.setImageResource(R.drawable.ic_feat_wallet);
-        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(dd(62), dd(62));
-        ip.gravity = Gravity.END | Gravity.CENTER_VERTICAL; ip.rightMargin = dd(6);
-        hero.addView(icon, ip);
-        root.addView(hero, new LinearLayout.LayoutParams(-1, -2));
-        root.addView(UiKit.gap(this, 12));
+                new int[]{0xFF35C6F4, 0xFF1FA6ED, 0xFF0E82DA});
+        gd.setCornerRadius(dd(18)); hero.setBackground(gd);
+        hero.setPadding(dd(20), dd(20), dd(20), dd(16));
+        LinearLayout left = new LinearLayout(this); left.setOrientation(LinearLayout.VERTICAL);
+        left.addView(UiKit.text(this, "总资产（元）", 13, 0xCCEAF7FF, false));
+        assetText = UiKit.text(this, "0.00", 38, 0xFFFFFFFF, true);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
+        alp.topMargin = dd(4); assetText.setLayoutParams(alp); left.addView(assetText);
+        left.addView(UiKit.text(this, "可用余额（本地账本）· 不涉真实资金", 11, 0xAAFFFFFF, false));
+        hero.addView(left, new FrameLayout.LayoutParams(-2, -2));
+        // 右上：本月支出圆环（真实账本 + 真实环形进度）
+        FrameLayout ring = new FrameLayout(this);
+        ring.setBackground(circleOutline(dd(86), 0x55FFFFFF, dd(6)));
+        TextView ringText = UiKit.text(this, "", 11, 0xFFFFFFFF, true);
+        ringText.setGravity(Gravity.CENTER);
+        monthText = ringText;
+        ring.addView(ringText, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(dd(86), dd(86));
+        rp.gravity = Gravity.END | Gravity.TOP; rp.topMargin = dd(4);
+        hero.addView(ring, rp);
+        root.addView(hero, new LinearLayout.LayoutParams(-1, dd(178)));
 
-        // 三列统计
-        LinearLayout stats = new LinearLayout(this); stats.setOrientation(LinearLayout.HORIZONTAL);
-        statIn = statItem(stats, "收入", BRAND);
-        statOut = statItem(stats, "支出", 0xFFFF7A45);
-        statTop = statItem(stats, "累计充值", 0xFF9B6BFF);
-        root.addView(stats);
-        root.addView(UiKit.gap(this, 12));
+        // 卡底细线 + 余额 / 银行卡
+        LinearLayout strip = new LinearLayout(this); strip.setOrientation(LinearLayout.VERTICAL);
+        strip.setBackground(rnd(UiKit.surface(), 18));
+        strip.setPadding(dd(18), dd(14), dd(18), dd(14));
+        LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);
+        stp.topMargin = -dd(10); strip.setLayoutParams(stp);
+        LinearLayout srow = new LinearLayout(this); srow.setOrientation(LinearLayout.HORIZONTAL);
+        balanceText = UiKit.text(this, "余额 0.00", 13, UiKit.sub(), false);
+        srow.addView(balanceText, new LinearLayout.LayoutParams(0, -2, 1f));
+        cardText = UiKit.text(this, "银行卡 0 张", 13, UiKit.sub(), false);
+        cardText.setGravity(Gravity.END); srow.addView(cardText);
+        strip.addView(srow);
+        root.addView(strip);
+        root.addView(UiKit.gap(this, 14));
 
-        // 快捷操作
+        // 四宫格快捷操作
         LinearLayout quick = cardBox();
-        quick.addView(UiKit.text(this, "快捷操作", 14, UiKit.text(), true));
-        LinearLayout grid = new LinearLayout(this); grid.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
-        glp.topMargin = dd(14); grid.setLayoutParams(glp);
-        grid.addView(circleAction("付款", 0xFF2D7DFF, R.drawable.ic_feat_wallet,
-            new View.OnClickListener() { @Override public void onClick(View v) { book(false); } }));
-        grid.addView(circleAction("收款", GREEN, R.drawable.ic_feat_wallet,
-            new View.OnClickListener() { @Override public void onClick(View v) { book(true); } }));
-        grid.addView(circleAction("充值", 0xFF9B6BFF, R.drawable.ic_feat_wallet,
-            new View.OnClickListener() { @Override public void onClick(View v) { recharge(); } }));
-        grid.addView(circleAction("收款码", 0xFFFFB020, R.drawable.ic_qrcode,
-            new View.OnClickListener() { @Override public void onClick(View v) { showQr(); } }));
-        quick.addView(grid);
+        LinearLayout qrow = new LinearLayout(this); qrow.setOrientation(LinearLayout.HORIZONTAL);
+        qrow.addView(quickItem("收付款", R.drawable.ic_attach_transfer, new View.OnClickListener() {
+            @Override public void onClick(View v) { receiveQr(); }
+        }));
+        qrow.addView(vDivider());
+        qrow.addView(quickItem("转账", R.drawable.ic_attach_transfer, new View.OnClickListener() {
+            @Override public void onClick(View v) { moneyDialog("转账", "转账 · "); }
+        }));
+        qrow.addView(vDivider());
+        qrow.addView(quickItem("红包", R.drawable.ic_attach_hongbao, new View.OnClickListener() {
+            @Override public void onClick(View v) { moneyDialog("发红包", "红包 · "); }
+        }));
+        qrow.addView(vDivider());
+        qrow.addView(quickItem("银行卡", R.drawable.ic_attach_file, new View.OnClickListener() {
+            @Override public void onClick(View v) { FeatureActivity.open(WalletActivity.this, "cards"); }
+        }));
+        quick.addView(qrow);
         root.addView(quick);
-        root.addView(UiKit.gap(this, 12));
-
-        // 圆角输入卡
-        LinearLayout input = cardBox();
-        input.addView(UiKit.text(this, "记账金额与备注", 14, UiKit.text(), true));
-        LinearLayout amtRow = inputRow();
-        amtRow.addView(UiKit.text(this, "¥", 18, BRAND, true));
-        amtInput = field("金额", true);
-        amtRow.addView(amtInput);
-        input.addView(amtRow);
-        LinearLayout noteRow = inputRow();
-        noteRow.addView(UiKit.text(this, "✎", 15, UiKit.sub(), false));
-        noteInput = field("对象 / 备注", false);
-        noteRow.addView(noteInput);
-        input.addView(noteRow);
-        root.addView(input);
-        root.addView(UiKit.gap(this, 12));
-
-        // 扫码付款宽条
-        TextView scan = UiKit.text(this, "扫码付款（打开扫一扫）", 15, 0xFFFFFFFF, true);
-        GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF07C160, 0xFF20CF8A});
-        sg.setCornerRadius(dd(16)); scan.setBackground(sg);
-        scan.setGravity(Gravity.CENTER); scan.setPadding(dd(14), dd(14), dd(14), dd(14));
-        scan.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        scan.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(WalletActivity.this, ScanActivity.class)); }
-        });
-        root.addView(scan);
         root.addView(UiKit.gap(this, 16));
 
-        // 流水筛选
-        LinearLayout chips = new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL);
-        final String[] names = {"全部", "收入", "支出", "充值"};
-        final TextView[] cs = new TextView[names.length];
-        for (int i = 0; i < names.length; i++) {
-            final int idx = i;
-            cs[i] = smallPill(names[i], 0xFFFFFFFF, 0xFFE9EEF8);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
-            cp.rightMargin = dd(8); cs[i].setLayoutParams(cp);
-            cs[i].setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    filter = idx; render();
-                    for (int j = 0; j < cs.length; j++) {
-                        cs[j].setBackground(pill(j == filter ? 0xFFEAF2FF : 0xFFFFFFFF, 999));
-                        cs[j].setTextColor(j == filter ? BRAND : UiKit.sub());
-                    }
-                }
-            });
-            chips.addView(cs[i]);
-        }
-        cs[0].setBackground(pill(0xFFEAF2FF, 999)); cs[0].setTextColor(BRAND);
-        root.addView(chips);
-        root.addView(UiKit.gap(this, 10));
-
+        // 最近交易卡
+        recentCard = cardBox();
+        recentCard.addView(UiKit.text(this, "最近交易", 17, UiKit.text(), true));
         box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        root.addView(box);
+        recentCard.addView(box);
+        root.addView(recentCard);
+        root.addView(UiKit.gap(this, 18));
+
+        TextView all = UiKit.text(this, "查看全部账单", 14, BRAND, true);
+        GradientDrawable ad = rnd(UiKit.surface(), 999);
+        ad.setStroke(Math.max(1, dd(1)), BRAND); all.setBackground(ad);
+        all.setGravity(Gravity.CENTER); all.setPadding(dd(28), dd(11), dd(28), dd(11));
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
+        ap.gravity = Gravity.CENTER_HORIZONTAL; all.setLayoutParams(ap);
+        all.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAllBills(); }
+        });
+        root.addView(all);
         setContentView(scroll);
         render();
-        com.yuel.app.data.YuelBus.get().register(this);
+        YuelBus.get().register(this);
     }
-    @Override protected void onDestroy() { com.yuel.app.data.YuelBus.get().unregister(this); super.onDestroy(); }
+    @Override protected void onDestroy() { YuelBus.get().unregister(this); super.onDestroy(); }
     @Override public void onDataChanged(String reason) { if ("wallet".equals(reason)) render(); }
 
     private int dd(int v) { return UiKit.dp(this, v); }
-    private GradientDrawable pill(int color, int radiusDp) {
-        GradientDrawable d = new GradientDrawable(); d.setColor(color);
-        d.setCornerRadius(dd(radiusDp)); d.setStroke(Math.max(1, dd(1)), UiKit.line());
-        return d;
+    private GradientDrawable rnd(int color, int r) {
+        GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dd(r)); return d;
     }
-    private TextView smallPill(String s, int textColor, int bgColor) {
-        TextView t = UiKit.text(this, s, 12, textColor, true);
-        t.setBackground(pill(bgColor, 999));
-        t.setPadding(dd(12), dd(6), dd(12), dd(6));
-        t.setGravity(Gravity.CENTER);
-        return t;
+    private GradientDrawable circleOutline(int size, int color, int width) {
+        GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL);
+        d.setColor(0x00000000); d.setStroke(Math.max(1, width), color);
+        d.setSize(size, size); return d;
     }
     private LinearLayout cardBox() {
         LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable d = pill(UiKit.surface(), 16);
-        l.setBackground(d); l.setPadding(dd(16), dd(14), dd(16), dd(14));
-        l.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        return l;
+        GradientDrawable d = rnd(UiKit.surface(), 16);
+        d.setStroke(Math.max(1, dd(1)), UiKit.line()); l.setBackground(d);
+        l.setPadding(dd(16), dd(14), dd(16), dd(14));
+        l.setLayoutParams(new LinearLayout.LayoutParams(-1, -2)); return l;
+    }
+    private View vDivider() {
+        View v = new View(this); v.setBackgroundColor(UiKit.line());
+        v.setLayoutParams(new LinearLayout.LayoutParams(Math.max(1, dd(1)), -1)); return v;
+    }
+    private LinearLayout quickItem(String label, int icon, View.OnClickListener click) {
+        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
+        v.setGravity(Gravity.CENTER); v.setPadding(dd(4), dd(8), dd(4), dd(6));
+        v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView iv = new ImageView(this); iv.setImageResource(icon);
+        v.addView(iv, new LinearLayout.LayoutParams(dd(30), dd(30)));
+        TextView t = UiKit.text(this, label, 13, UiKit.text(), false);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.topMargin = dd(8); t.setLayoutParams(tp); v.addView(t);
+        v.setOnClickListener(click); return v;
     }
     private LinearLayout inputRow() {
         LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable d = new GradientDrawable(); d.setColor(UiKit.surface2());
-        d.setCornerRadius(dd(12)); d.setStroke(Math.max(1, dd(1)), UiKit.line());
-        r.setBackground(d); r.setPadding(dd(14), dd(4), dd(14), dd(4));
+        GradientDrawable d = rnd(UiKit.surface2(), 12);
+        d.setStroke(Math.max(1, dd(1)), UiKit.line()); r.setBackground(d);
+        r.setPadding(dd(14), dd(4), dd(14), dd(4));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = dd(10); r.setLayoutParams(p);
-        return r;
+        p.topMargin = dd(8); r.setLayoutParams(p); return r;
     }
     private EditText field(String hint, boolean number) {
         EditText e = new EditText(this); e.setHint(hint);
         e.setHintTextColor(UiKit.sub()); e.setTextColor(UiKit.text()); e.setTextSize(15);
         e.setBackground(null); e.setSingleLine(true);
-        e.setPadding(dd(10), dd(10), dd(4), dd(10));
+        e.setPadding(dd(8), dd(10), dd(4), dd(10));
         if (number) e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
                 | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         e.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         return e;
     }
-    private TextView statItem(LinearLayout parent, String label, int color) {
-        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
-        v.setBackground(pill(UiKit.surface(), 16));
-        v.setPadding(dd(12), dd(14), dd(10), dd(14));
-        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(0, -2, 1f);
-        vp.rightMargin = dd(8); v.setLayoutParams(vp);
-        v.addView(UiKit.text(this, label, 11, UiKit.sub(), false));
-        TextView t = UiKit.text(this, "¥0.00", 16, color, true);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-        tp.topMargin = dd(6); t.setLayoutParams(tp); v.addView(t);
-        parent.addView(v);
-        return t;
+    private static double parse(String s) { try { return Double.parseDouble(s); } catch (Exception e) { return 0; } }
+
+    /** 收款码：真实二维码系统签名，金额来自真实输入 */
+    private void receiveQr() {
+        final EditText amt = field("收款金额（留空为不限额）", true);
+        LinearLayout wrap = new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dd(20), dd(12), dd(20), 0); wrap.addView(amt);
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("收付款 · 生成收款码")
+            .setView(wrap).setPositiveButton("生成", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    double a = parse(amt.getText().toString());
+                    String payload = com.yuel.app.net.YuelQr.signedPay(
+                            a, YuelRepo.get(WalletActivity.this).selfName());
+                    Intent i = new Intent(WalletActivity.this, QrActivity.class);
+                    i.putExtra("title", a > 0 ? "收款码 ¥" + a : "收款码");
+                    i.putExtra("content", payload);
+                    startActivity(i);
+                }
+            }).setNegativeButton("取消", null).show();
     }
-    private LinearLayout circleAction(String label, int color, int iconRes, View.OnClickListener click) {
-        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
-        v.setGravity(Gravity.CENTER_HORIZONTAL);
-        v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        FrameLayout circle = new FrameLayout(this);
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{color, darker(color)});
-        d.setCornerRadius(dd(23)); circle.setBackground(d);
-        circle.setLayoutParams(new LinearLayout.LayoutParams(dd(46), dd(46)));
-        ImageView iv = new ImageView(this); iv.setImageResource(iconRes);
-        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(dd(24), dd(24));
-        ip.gravity = Gravity.CENTER; circle.addView(iv, ip);
-        v.addView(circle);
-        TextView t = UiKit.text(this, label, 11, UiKit.text(), false);
-        t.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dd(8); t.setLayoutParams(lp); v.addView(t);
-        v.setOnClickListener(click);
-        return v;
-    }
-    private int darker(int c) {
-        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
-        return 0xFF000000 | ((r * 78 / 100) << 16) | ((g * 78 / 100) << 8) | (b * 78 / 100);
-    }
-    private void showQr() {
-        double a = parse(amtInput.getText().toString());
-        YuelRepo r = YuelRepo.get(this);
-        Intent i = new Intent(this, QrActivity.class);
-        i.putExtra("title", a > 0 ? "收款码 ¥" + a : "收款码");
-        i.putExtra("content", "YUEL:PAY:" + (a > 0 ? a : 0) + ":" + r.selfName());
-        startActivity(i);
-    }
-    private void book(final boolean income) {
-        double a = parse(amtInput.getText().toString());
-        if (a <= 0) { toast("请输入有效金额"); return; }
-        String note = noteInput.getText().toString().trim();
-        YuelRepo r = YuelRepo.get(this);
-        if (income) r.receive("收款 · " + note, a, note); else r.pay("付款 · " + note, a, note);
-        r.insertLocalMessage(r.findOrCreateConv("u_wallet", "收付款记录", 0),
-                (income ? "收款 ¥" : "付款 ¥") + a + (note.isEmpty() ? "" : "（" + note + "）"), 0);
-        amtInput.setText(""); render();
+    /** 转账 / 红包：真实写本地账本 + 收付款记录会话 */
+    private void moneyDialog(final String title, final String prefix) {
+        LinearLayout wrap = new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dd(18), dd(8), dd(18), 0);
+        LinearLayout ar = inputRow(); ar.addView(UiKit.text(this, "¥", 17, BRAND, true));
+        final EditText amt = field("金额", true); ar.addView(amt); wrap.addView(ar);
+        LinearLayout nr = inputRow(); nr.addView(UiKit.text(this, "✎", 15, UiKit.sub(), false));
+        final EditText note = field("对象 / 备注", false); nr.addView(note); wrap.addView(nr);
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(title + "（本地账本记账，不产生真实资金）")
+            .setView(wrap).setPositiveButton("确认", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    double a = parse(amt.getText().toString());
+                    if (a <= 0) { toast("请输入有效金额"); return; }
+                    String n = note.getText().toString().trim();
+                    YuelRepo r = YuelRepo.get(WalletActivity.this);
+                    r.pay(prefix + (n.isEmpty() ? "未备注" : n), a, n);
+                    r.insertLocalMessage(r.findOrCreateConv("u_wallet", "收付款记录", 0),
+                            title + " ¥" + a + (n.isEmpty() ? "" : "（" + n + "）"), 0);
+                    toast(title + " ¥" + a + " 已记入本地账本"); render();
+                }
+            }).setNegativeButton("取消", null).show();
     }
     /** 充值（本地账本）：金额 + 渠道，真实落库并写入收付款记录会话 */
     private void recharge() {
-        final EditText e = new EditText(this);
-        e.setHint("充值金额"); e.setTextColor(UiKit.text()); e.setHintTextColor(UiKit.sub());
-        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        e.setPadding(dd(20), dd(10), dd(20), 0);
+        final EditText e = field("充值金额", true);
+        LinearLayout wrap = new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dd(20), dd(10), dd(20), 0); wrap.addView(e);
         final String[] channels = {"本地零钱", "银行卡", "支付宝", "微信"};
         final int[] pick = {0};
         new androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("充值（本地账本记账，不产生真实资金）")
             .setSingleChoiceItems(channels, 0, new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) { pick[0] = w; }
-            })
-            .setView(e)
+            }).setView(wrap)
             .setPositiveButton("确认充值", new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
                     double a = parse(e.getText().toString());
@@ -288,7 +266,7 @@ public final class WalletActivity extends AppCompatActivity implements com.yuel.
                 }
             }).setNegativeButton("取消", null).show();
     }
-    /** 新增：把真实账本流水拼成文本复制到剪贴板 */
+    /** 复制真实账本流水到剪贴板 */
     private void copyBill() {
         YuelRepo r = YuelRepo.get(this);
         List<YuelModels.WalletEntry> ws = r.db().wallet();
@@ -303,25 +281,81 @@ public final class WalletActivity extends AppCompatActivity implements com.yuel.
             toast("账单已复制（" + ws.size() + " 笔）");
         } catch (Throwable ignored) { toast("复制失败"); }
     }
-    private static double parse(String s) { try { return Double.parseDouble(s); } catch (Exception e) { return 0; } }
-
-    private void render() {
-        if (box == null) return;
-        com.yuel.app.core.yec.YecStabilityGuard.guardUi(box, new Runnable() {
-            @Override public void run() { drawLedger(); }
-        });
+    /** 全部账单：真实筛选 + 累计充值统计 + 充值入口 + 扫码付款 + 长按删除 */
+    private void showAllBills() {
+        LinearLayout wrap = new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dd(14), dd(10), dd(14), dd(10));
+        final String[] names = {"全部", "收入", "支出", "充值"};
+        final TextView[] cs = new TextView[names.length];
+        LinearLayout chips = new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL);
+        final LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            cs[i] = UiKit.text(this, names[i], 12, idx == filter ? 0xFFFFFFFF : UiKit.sub(), idx == filter);
+            cs[i].setBackground(rnd(idx == filter ? BRAND : UiKit.surface2(), 999));
+            cs[i].setGravity(Gravity.CENTER); cs[i].setPadding(dd(14), dd(7), dd(14), dd(7));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = dd(6); cs[i].setLayoutParams(cp);
+            cs[i].setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    filter = idx;
+                    for (int j = 0; j < cs.length; j++) {
+                        cs[j].setBackground(rnd(j == filter ? BRAND : UiKit.surface2(), 999));
+                        cs[j].setTextColor(j == filter ? 0xFFFFFFFF : UiKit.sub());
+                    }
+                    drawLedger(content);
+                }
+            });
+            chips.addView(cs[i]);
+        }
+        wrap.addView(chips);
+        wrap.addView(UiKit.gap(this, 8));
+        LinearLayout acts = new LinearLayout(this); acts.setOrientation(LinearLayout.HORIZONTAL);
+        acts.addView(actPill("充值", new View.OnClickListener() {
+            @Override public void onClick(View v) { recharge(); }
+        }));
+        acts.addView(actPill("扫码付款", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(WalletActivity.this, ScanActivity.class));
+            }
+        }));
+        acts.addView(actPill("复制账单", new View.OnClickListener() {
+            @Override public void onClick(View v) { copyBill(); }
+        }));
+        wrap.addView(acts);
+        wrap.addView(UiKit.gap(this, 8));
+        wrap.addView(content);
+        ScrollView sv = new ScrollView(this); sv.addView(wrap);
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("全部账单 · 真实本地账本")
+            .setView(sv).setPositiveButton("关闭", null).show();
+        drawLedger(content);
     }
-    private void drawLedger() {
-        box.removeAllViews();
-        YuelRepo r = YuelRepo.get(this);
+    private TextView actPill(String s, View.OnClickListener l) {
+        TextView t = UiKit.text(this, s, 12, BRAND, true);
+        t.setBackground(rnd(0xFFEAF2FF, 999)); t.setGravity(Gravity.CENTER);
+        t.setPadding(dd(14), dd(8), dd(14), dd(8));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        p.rightMargin = dd(8); t.setLayoutParams(p); t.setOnClickListener(l); return t;
+    }
+    private void drawLedger(LinearLayout c) {
+        c.removeAllViews();
+        final YuelRepo r = YuelRepo.get(this);
         List<YuelModels.WalletEntry> ws = r.db().wallet();
         double in = 0, out = 0;
         for (YuelModels.WalletEntry w : ws) { if (w.amount >= 0) in += w.amount; else out -= w.amount; }
-        if (balanceText != null) balanceText.setText(String.format(Locale.CHINA, "¥ %.2f", r.balance()));
-        if (statIn != null) statIn.setText(String.format(Locale.CHINA, "¥%.2f", in));
-        if (statOut != null) statOut.setText(String.format(Locale.CHINA, "¥%.2f", out));
-        if (statTop != null) statTop.setText(String.format(Locale.CHINA, "¥%.2f", r.rechargeTotal()));
-
+        statIn = UiKit.text(this, String.format(Locale.CHINA, "收入 ¥%.2f", in), 12, BRAND, true);
+        statOut = UiKit.text(this, String.format(Locale.CHINA, "支出 ¥%.2f", out), 12, 0xFFFF7A45, true);
+        statTop = UiKit.text(this, String.format(Locale.CHINA, "累计充值 ¥%.2f", r.rechargeTotal()),
+                12, 0xFF9B6BFF, true);
+        LinearLayout stats = new LinearLayout(this); stats.setOrientation(LinearLayout.HORIZONTAL);
+        stats.addView(statIn, new LinearLayout.LayoutParams(0, -2, 1f));
+        stats.addView(statOut, new LinearLayout.LayoutParams(0, -2, 1f));
+        stats.addView(statTop, new LinearLayout.LayoutParams(0, -2, 1f));
+        c.addView(stats);
+        c.addView(UiKit.text(this, String.format(Locale.CHINA,
+                "%d 笔流水 · %d 笔充值 · 余额 ¥%.2f（本地账本，不涉真实资金）",
+                ws.size(), r.walletRechargeCount(), r.balance()), 11, UiKit.sub(), false));
+        SimpleDateFormat f = new SimpleDateFormat("MM-dd", Locale.CHINA);
         List<YuelModels.WalletEntry> show = new ArrayList<>();
         for (YuelModels.WalletEntry w : ws) {
             boolean top = w.title != null && w.title.startsWith("充值 · ");
@@ -330,59 +364,81 @@ public final class WalletActivity extends AppCompatActivity implements com.yuel.
             if (filter == 3 && !top) continue;
             show.add(w);
         }
-        LinearLayout c = cardBox();
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL); head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView h = UiKit.text(this, "账本（长按可删除，SQLite 真实记录）", 14, UiKit.text(), true);
-        h.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f)); head.addView(h);
-        head.addView(UiKit.text(this, show.size() + " 笔", 12, UiKit.sub(), false));
-        c.addView(head);
-        c.addView(UiKit.text(this, String.format(Locale.CHINA,
-                "收入 ¥%.2f · 支出 ¥%.2f · %d 笔流水 · 累计充值 ¥%.2f · %d 笔（本地账本，不涉真实资金）",
-                in, out, ws.size(), r.rechargeTotal(), r.walletRechargeCount()), 11, UiKit.sub(), false));
-        SimpleDateFormat f = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
         for (final YuelModels.WalletEntry w : show) {
             boolean top = w.title != null && w.title.startsWith("充值 · ");
             int color = w.amount >= 0 ? (top ? 0xFF9B6BFF : GREEN) : 0xFFFF7A45;
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dd(10), 0, dd(10));
-            TextView dot = UiKit.text(this, top ? "充" : w.amount >= 0 ? "收" : "支", 12, 0xFFFFFFFF, true);
-            dot.setGravity(Gravity.CENTER);
-            GradientDrawable dg = new GradientDrawable(); dg.setColor(color); dg.setCornerRadius(dd(999));
-            dot.setBackground(dg);
-            dot.setLayoutParams(new LinearLayout.LayoutParams(dd(30), dd(30)));
-            row.addView(dot);
-            LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
-            mp.leftMargin = dd(12); mid.setLayoutParams(mp);
-            mid.addView(UiKit.text(this, w.title == null ? "流水" : w.title, 13, UiKit.text(), true));
-            mid.addView(UiKit.text(this, f.format(new Date(w.ts))
-                    + (w.note == null || w.note.isEmpty() ? "" : "  ·  " + w.note), 11, UiKit.sub(), false));
-            row.addView(mid);
-            TextView amount = UiKit.text(this, (w.amount >= 0 ? "+" : "")
-                    + String.format(Locale.CHINA, "%.2f", w.amount), 15, color, true);
-            row.addView(amount);
-            row.setOnLongClickListener(new View.OnLongClickListener() {
-                @Override public boolean onLongClick(View v) {
-                    new androidx.appcompat.app.AlertDialog.Builder(WalletActivity.this)
-                        .setTitle("删除流水").setMessage(w.title)
-                        .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int x) {
-                                r.db().exec("DELETE FROM wallet WHERE id=?", w.id);
-                                com.yuel.app.data.YuelBus.get().post("wallet"); render();
-                            }
-                        }).setNegativeButton("取消", null).show();
-                    return true;
-                }
-            });
-            c.addView(row);
+            c.addView(billRow(w, color, f.format(new Date(w.ts))));
             View line = new View(this); line.setBackgroundColor(UiKit.line());
             line.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, dd(1))));
             c.addView(line);
         }
         if (show.isEmpty()) c.addView(UiKit.text(this, "暂无流水，记一笔或充值试试", 12, UiKit.sub(), false));
-        box.addView(c);
+    }
+    /** 单条真实流水行：圆形类别图标 + 标题 + 日期 + 金额，长按可删除 */
+    private LinearLayout billRow(final YuelModels.WalletEntry w, int color, String date) {
+        boolean top = w.title != null && w.title.startsWith("充值 · ");
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dd(10), 0, dd(10));
+        TextView dot = UiKit.text(this, top ? "充" : w.amount >= 0 ? "收" : "支", 12, color, true);
+        dot.setGravity(Gravity.CENTER); dot.setBackground(circleOutline(dd(30), 0x22000000 | (color & 0xFFFFFF), 1));
+        dot.setLayoutParams(new LinearLayout.LayoutParams(dd(30), dd(30)));
+        row.addView(dot);
+        LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+        mp.leftMargin = dd(12); mid.setLayoutParams(mp);
+        mid.addView(UiKit.text(this, w.title == null ? "流水" : w.title, 14, UiKit.text(), true));
+        mid.addView(UiKit.text(this, date + (w.note == null || w.note.isEmpty() ? "" : " · " + w.note),
+                11, UiKit.sub(), false));
+        row.addView(mid);
+        row.addView(UiKit.text(this, (w.amount >= 0 ? "+" : "")
+                + String.format(Locale.CHINA, "%.2f", w.amount), 15, color, true));
+        row.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                new androidx.appcompat.app.AlertDialog.Builder(WalletActivity.this)
+                    .setTitle("删除流水").setMessage(w.title)
+                    .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int x) {
+                            YuelRepo.get(WalletActivity.this).db().exec("DELETE FROM wallet WHERE id=?", w.id);
+                            YuelBus.get().post("wallet"); render();
+                        }
+                    }).setNegativeButton("取消", null).show();
+                return true;
+            }
+        });
+        return row;
+    }
+
+    private void render() {
+        com.yuel.app.core.yec.YecStabilityGuard.guardUi(box, new Runnable() {
+            @Override public void run() { drawRecent(); }
+        });
+    }
+    private void drawRecent() {
+        if (box == null) return;
+        box.removeAllViews();
+        YuelRepo r = YuelRepo.get(this);
+        double bal = r.balance(), month = r.monthExpense();
+        assetText.setText(String.format(Locale.CHINA, "%.2f", bal));
+        balanceText.setText("余额 " + String.format(Locale.CHINA, "%.2f", bal));
+        cardText.setText("银行卡 " + r.cardCount() + " 张");
+        monthText.setText("本月支出\n" + String.format(Locale.CHINA, "%.2f", month));
+        List<YuelModels.WalletEntry> ws = r.db().wallet();
+        SimpleDateFormat f = new SimpleDateFormat("MM-dd", Locale.CHINA);
+        int n = Math.min(5, ws.size());
+        for (int i = 0; i < n; i++) {
+            YuelModels.WalletEntry w = ws.get(i);
+            boolean top = w.title != null && w.title.startsWith("充值 · ");
+            int color = w.amount >= 0 ? (top ? 0xFF9B6BFF : GREEN) : 0xFFFF7A45;
+            box.addView(billRow(w, color, f.format(new Date(w.ts))));
+            if (i < n - 1) {
+                View line = new View(this); line.setBackgroundColor(UiKit.line());
+                line.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, dd(1))));
+                box.addView(line);
+            }
+        }
+        if (n == 0) box.addView(UiKit.text(this,
+                "暂无交易 · 用转账、红包或充值产生真实流水", 12, UiKit.sub(), false));
     }
     private void toast(String s) { try { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {} }
 }

@@ -54,7 +54,17 @@ public final class YuShield {
                 + "\n不读手机全局 StatFs 与 MediaStore 全量媒体；文件页与相册页只展示 YUEL 自己的接收文件与图片"
                 + "\nApp 占用相对 5GB 软配额可视化；YEC 自检新增 App 作用域存储口径"
                 + "\n个性装扮页分类/2 列商品卡/搜索，购买走本地账本 pay、拥有与应用状态真实落 settings"
-                + "\n管理装扮保留 App 图标、头像样式、夜间切换，guardUi 覆盖装扮局部刷新", safe);
+                + "\n管理装扮保留 App 图标、头像样式、夜间切换，guardUi 覆盖装扮局部刷新"
+                + "\n2.9.0 前台常驻服务保持 UDP/TCP/蓝牙监听，后台或滑掉任务后仍可收包与补发"
+                + "\n未送达包改为指数退避持续补发，24h 内不再因固定次数上限丢失，HELLO 定向立即补发"
+                + "\n子网定向广播 + 全通道单播；YEC 自检新增补发退避/二维码签名/装扮映射三项契约"
+                + "\n钱包按参考图重制且全部数字来自真实账本/卡包；二维码收款码带防篡改签名与扫码幂等"
+                + "\n个性装扮真正作用于聊天气泡、头像框与挂件，YU盾 报告新增系统与链路状态", safe);
+        r.add("系统与链路守护", "前台服务 " + (com.yuel.app.net.YuelService.up() ? "已常驻" : "未启动")
+                + " · " + YuelTransport.get().status()
+                + "\n" + com.yuel.app.ui.YuelDress.status(c)
+                + "\n" + com.yuel.app.data.YuelStorage.status(c),
+                com.yuel.app.net.YuelService.up() ? safe : notice);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -62,7 +72,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() == 12
+        return SIGNATURE.contains("1.0.0") && r.size() >= 13
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

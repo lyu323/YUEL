@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="yuel_images" path="yuel_images/"/>
+    <files-path name="yuel_files" path="yuel_files/"/>
+</paths>

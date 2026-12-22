@@ -142,11 +142,17 @@ public final class YuelRepo {
         return true;
     }
 
-    /** 未确认送达的包按 3s 周期幂等重发；序号写在密文里，对端防重放窗口自动去重 */
-    public synchronized int retryUndelivered() {
+    /** 2.9.0 送达契约：24h 内未确认包按 3s→10s→60s 指数退避持续补发，永不因固定次数上限丢失。
+     *  序号写在密文里，对端防重放窗口自动去重，重复补发只会补 ack 不会插入重复消息。 */
+    public synchronized int retryUndelivered() { return retryUndelivered(null); }
+
+    /** 对端上线时定向补发：全通道之外再向刚上线的 IP 单播一遍，规避广播被 AP 隔离丢弃 */
+    public synchronized int retryUndelivered(String targetIp) {
         if (c == null) return 0;
-        long since = System.currentTimeMillis() - 24 * 60 * 60 * 1000L; // 双链路互为冗余：一天内掉线消息仍可补达
-        android.database.Cursor cu = db.undelivered(since);
+        long now = System.currentTimeMillis();
+        long since = now - 24 * 60 * 60 * 1000L;
+        if (targetIp != null && !targetIp.isEmpty()) db.resetBackoff();
+        android.database.Cursor cu = db.undelivered(since, now);
         int n = 0;
         java.util.List<String> packets = new java.util.ArrayList<>();
         java.util.List<String> ids = new java.util.ArrayList<>();
@@ -155,10 +161,20 @@ public final class YuelRepo {
         } finally { cu.close(); }
         for (int i = 0; i < packets.size(); i++) {
             YuelTransport.get().send(packets.get(i));
+            if (targetIp != null && !targetIp.isEmpty() && !targetIp.startsWith("bt:"))
+                YuelTransport.get().sendTo(packets.get(i), targetIp);
             db.markAttempt(ids.get(i));
             n++;
         }
         return n;
+    }
+    /** 任意页面回到前台都唤醒一次链路：发 HELLO + 立即补发待送达包 */
+    public void wakeLink() {
+        try {
+            YuelTransport.get().sendHello(true, null);
+            retryUndelivered();
+            YuelBus.get().post("peer");
+        } catch (Throwable ignored) {}
     }
 
     private String insertMessage(String convId, String fromId, String fromName, String body,
@@ -215,8 +231,9 @@ public final class YuelRepo {
                 v.put("ip", effIp); v.put("last_seen", System.currentTimeMillis());
                 db.put("peers", v);
                 if (j.optInt("reply", 0) == 1 && !bt) YuelTransport.get().sendHello(false, ip);
-                // 对端上线（WiFi 或蓝牙链路）立即补发未确认送达的包，不必等 3s 周期
-                if (j.optInt("reply", 0) == 1 || bt) { try { retryUndelivered(); } catch (Throwable ignored) {} }
+                // 2.9.0：任意 HELLO 都视为"对端上线"信号，定向 + 全通道立即补发，
+                // 覆盖对方离线 / 后台被杀 / 滑掉后台后再上线仍收不到消息的场景
+                try { retryUndelivered(effIp); } catch (Throwable ignored) {}
                 YuelBus.get().post("peer");
                 return;
             }
@@ -424,6 +441,29 @@ public final class YuelRepo {
         }
         return ok;
     }
+    /** 2.9.0 钱包真实统计：本月支出、卡包张数、近 N 笔流水（全部走 SQLite 聚合） */
+    public double monthExpense() {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.DAY_OF_MONTH, 1);
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0);
+        android.database.Cursor c = db.raw(
+            "SELECT COALESCE(SUM(-amount),0) FROM wallet WHERE amount<0 AND ts>=?",
+                new String[]{String.valueOf(cal.getTimeInMillis())});
+        double v = 0; try { if (c.moveToFirst()) v = c.getDouble(0); } finally { c.close(); }
+        return v;
+    }
+    public int cardCount() {
+        android.database.Cursor c = db.raw("SELECT COUNT(*) FROM cards", null);
+        int n = 0; try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
+        return n;
+    }
+    public int walletCount() {
+        android.database.Cursor c = db.raw("SELECT COUNT(*) FROM wallet", null);
+        int n = 0; try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
+        return n;
+    }
+
     /** 充值累计与笔数（SQL 聚合，供钱包页统计） */
     public double rechargeTotal() {
         android.database.Cursor c = db.raw(

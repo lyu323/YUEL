@@ -20,6 +20,7 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import java.io.OutputStream;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.nio.charset.StandardCharsets;
 import java.util.Hashtable;
 import java.util.Map;
 
@@ -89,6 +90,72 @@ public final class YuelQr {
                         new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(w, h, px)))).getText();
             } catch (Exception e2) { return null; }
         }
+    }
+
+    // ---------- 2.9.0 协议增强：收款码防篡改签名、协议识别、真实自测 ----------
+    /** 生成带共享密钥绑定的收款码；签名只防篡改/误识别，不是端到端私密 */
+    public static String signedPay(double amount, String name) {
+        String n = (name == null || name.isEmpty()) ? "YUEL" : name.replace(':', '_');
+        String base = "YUEL:PAY:" + String.format(java.util.Locale.CHINA, "%.2f", amount) + ":" + n;
+        return base + ":" + mac(base);
+    }
+    private static String mac(String base) {
+        byte[] out = com.yuel.app.core.yec.YecCipher.hkdf(
+                com.yuel.app.core.yec.YecKeyVault.lanKey(),
+                "yuel-qr-sign-v1".getBytes(StandardCharsets.UTF_8),
+                base.getBytes(StandardCharsets.UTF_8), 8);
+        return com.yuel.app.core.yec.YecCipher.hex(out);
+    }
+    /** 校验收款码签名；兼容旧版 4 段格式（无签名） */
+    public static boolean verifyPay(String payload) {
+        if (payload == null || !payload.startsWith("YUEL:PAY:")) return false;
+        String[] p = payload.split(":", 6);
+        if (p.length < 4) return false;
+        if (p.length == 4) return true; // 旧格式兼容
+        String base = p[0] + ":" + p[1] + ":" + p[2] + ":" + p[3];
+        return p.length == 5 && mac(base).equalsIgnoreCase(p[4]);
+    }
+    public static double payAmount(String payload) {
+        try { return Double.parseDouble(payload.split(":", 6)[2]); } catch (Exception e) { return 0; }
+    }
+    public static String payName(String payload) {
+        String[] p = payload.split(":", 6); return p.length > 3 ? p[3] : "扫码";
+    }
+    /** 协议类型识别：add / pay / join / msg / card / text */
+    public static String kindOf(String payload) {
+        if (payload == null) return "text";
+        if (payload.startsWith("YUEL:ADD:")) return "add";
+        if (payload.startsWith("YUEL:PAY:")) return "pay";
+        if (payload.startsWith("YUEL:JOIN:")) return "join";
+        if (payload.startsWith("YUEL:MSG:")) return "msg";
+        if (payload.startsWith("YUEL:CARD:")) return "card";
+        return "text";
+    }
+    /** 彩色二维码：前景色可换，便于与钱包/名片视觉统一 */
+    public static Bitmap encodeStyled(String content, int size, int fg, int bg) {
+        try {
+            Hashtable<EncodeHintType, Object> hints = new Hashtable<>();
+            hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.H);
+            hints.put(EncodeHintType.MARGIN, 1);
+            BitMatrix m = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints);
+            Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            for (int x = 0; x < size; x++)
+                for (int y = 0; y < size; y++) b.setPixel(x, y, m.get(x, y) ? fg : bg);
+            return b;
+        } catch (Exception e) { return null; }
+    }
+    /** 真实自测：生成→解析往返、签名收款码通过、篡改 fail-closed、协议识别 */
+    public static boolean selfTest() {
+        try {
+            String s = signedPay(18.50, "林囚宇");
+            Bitmap bm = encodeStyled(s, 220, 0xFF10141C, 0xFFFFFFFF);
+            String back = decode(bm);
+            String tampered = s.substring(0, s.lastIndexOf(':') + 1) + "0000000000000000";
+            return s.equals(back) && verifyPay(s) && !verifyPay(tampered)
+                    && payAmount(s) == 18.50 && "pay".equals(kindOf(s))
+                    && "add".equals(kindOf("YUEL:ADD:a:b")) && "text".equals(kindOf("https://x"));
+        } catch (Throwable t) { return false; }
     }
 
     /** 真实保存二维码到系统相册（Android 10+ 走 MediaStore） */

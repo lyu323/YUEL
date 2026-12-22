@@ -8,10 +8,11 @@ import com.yuel.app.core.yec.YecRuntime;
 import com.yuel.app.core.yec.YecStabilityGuard;
 import com.yuel.app.data.YuelRepo;
 import com.yuel.app.net.YuelBt;
+import com.yuel.app.net.YuelService;
 import com.yuel.app.net.YuelTransport;
 import com.yuel.app.ui.UiKit;
 
-/** YUEL 2.8.0 Application：两个核心系统 + 真实数据层 + 真实局域网传输串行启动。 */
+/** YUEL 2.9.0 Application：两个核心系统 + 真实数据层 + 真实局域网传输串行启动。 */
 public final class YuelApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
@@ -33,5 +34,7 @@ public final class YuelApp extends Application {
         }, "yuel-boot");
         boot.setDaemon(true); boot.setPriority(Thread.NORM_PRIORITY - 1);
         boot.start();
+        // 前台服务保证后台/被滑掉后监听与补发仍在；启动受限时上面的守护线程继续兜底
+        try { YuelService.ensure(app); } catch (Throwable ignored) {}
     }
 }

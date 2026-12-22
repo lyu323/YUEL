@@ -20,7 +20,7 @@ import java.net.Socket;
 import java.util.HashSet;
 import java.util.Set;
 
-/** YUEL 2.8.0 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
+/** YUEL 2.9.0 真实局域网传输：UDP 发现 + 加密消息广播/定向 + ack 回执 + TCP 文件收发。
  *  UDP/TCP 监听均带自动重连，网络切换后不会永久失效。 */
 public final class YuelTransport {
     public static final int UDP_PORT = 19876, TCP_PORT = 19877;
@@ -59,6 +59,7 @@ public final class YuelTransport {
             }
         }, "yuel-hello");
         hello.setDaemon(true); hello.start();
+        wake(); // 冷启动/服务重启立刻宣告上线并补发，不等 5s 心跳
         Thread retry = new Thread(new Runnable() {
             @Override public void run() {
                 while (running) {
@@ -132,6 +133,23 @@ public final class YuelTransport {
         }
     }
 
+    /** 由 WifiManager 的 DHCP 信息推导子网广播地址，纯本地计算、不需要额外权限 */
+    private String subnetBroadcast() {
+        try {
+            WifiManager w = (WifiManager) c.getSystemService(Context.WIFI_SERVICE);
+            if (w == null) return null;
+            android.net.DhcpInfo d = w.getDhcpInfo();
+            if (d == null || d.ipAddress == 0 || d.netmask == 0) return null;
+            int bcast = (d.ipAddress & d.netmask) | (~d.netmask);
+            return (bcast & 0xFF) + "." + ((bcast >> 8) & 0xFF) + "."
+                    + ((bcast >> 16) & 0xFF) + "." + ((bcast >> 24) & 0xFF);
+        } catch (Throwable ignored) { return null; }
+    }
+    /** 页面回前台 / 服务重启的唤醒入口：宣告上线 + 立刻补发待送达包 */
+    public void wake() {
+        sendHello(true, null);
+        try { YuelRepo.get(c).retryUndelivered(); } catch (Throwable ignored) {}
+    }
     public void sendHello(boolean reply, String onlyIp) {
         if (!running || c == null) return;
         try {
@@ -149,6 +167,9 @@ public final class YuelTransport {
         if (!running || c == null) return;
         Set<String> ips = new HashSet<>();
         ips.add("255.255.255.255");
+        // 2.9.0：加子网定向广播。部分路由器/AP 会丢弃 255.255.255.255，但放行 x.x.x.255
+        String subnet = subnetBroadcast();
+        if (subnet != null) ips.add(subnet);
         for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers()) ips.add(p.ip);
         for (String ip : ips) {
             if (ip == null || ip.startsWith("bt:")) continue; // bt: 由下方全链路发送覆盖，避免重复
@@ -206,11 +227,13 @@ public final class YuelTransport {
     }
 
     public String status() {
-        return "YuelTransport/2.8.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/2.9.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()
-                + " · 对端 " + (c == null ? 0 : YuelRepo.get(c).db().peers().size()) + " 台 · " + (running ? "运行中" : "未启动");
+                + " · 对端 " + (c == null ? 0 : YuelRepo.get(c).db().peers().size()) + " 台"
+                + " · 待送达 " + (c == null ? 0 : YuelRepo.get(c).db().pendingCount()) + " 包"
+                + " · " + (running ? "运行中" : "未启动");
     }
     public boolean running() { return running; }
     public long bytesSent() { return bytesSent; }

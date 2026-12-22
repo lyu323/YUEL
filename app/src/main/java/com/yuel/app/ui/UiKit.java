@@ -199,7 +199,7 @@ public final class UiKit {
         row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(mine ? Gravity.END : Gravity.START);
         row.setPadding(0, dp(c, 5), 0, dp(c, 5));
         if (!mine) {
-            FrameLayout a = avatar(c, "友", variant, 0);
+            FrameLayout a = dressAvatar(c, avatar(c, "友", variant, 0));
             a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
         }
         LinearLayout holder = new LinearLayout(c);
@@ -218,7 +218,7 @@ public final class UiKit {
             if (bm != null) {
                 ImageView im = new ImageView(c);
                 im.setImageBitmap(bm); im.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                GradientDrawable bg = round(mine ? brand() : surface(), 16);
+                GradientDrawable bg = YuelDress.bubble(c, mine, 16);
                 im.setBackground(bg);
                 holder.addView(im, new LinearLayout.LayoutParams(dp(c, 170), dp(c, 170)));
             } else {
@@ -229,7 +229,7 @@ public final class UiKit {
         } else if (type == 2) {
             LinearLayout v = new LinearLayout(c);
             v.setOrientation(LinearLayout.HORIZONTAL); v.setGravity(Gravity.CENTER_VERTICAL);
-            v.setBackground(round(brand(), 16));
+            v.setBackground(YuelDress.bubble(c, true, 16));
             v.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
             ImageView sp = new ImageView(c); sp.setImageResource(R.drawable.ic_speaker);
             v.addView(sp, new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18)));
@@ -249,14 +249,32 @@ public final class UiKit {
         }
         row.addView(holder, hp);
         if (mine) {
-            FrameLayout a = avatar(c, "我", 0, 0);
+            FrameLayout a = dressAvatar(c, avatar(c, "我", 0, 0));
             a.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); row.addView(a);
         }
         return row;
     }
+    /** 装扮生效：头像框描边 + 猫爪挂件，全部叠在真实头像之上 */
+    private static FrameLayout dressAvatar(Context c, FrameLayout base) {
+        FrameLayout wrap = new FrameLayout(c);
+        wrap.addView(base, new FrameLayout.LayoutParams(-1, -1));
+        GradientDrawable fr = YuelDress.frame(c);
+        if (fr != null) {
+            View ring = new View(c); ring.setBackground(fr);
+            wrap.addView(ring, new FrameLayout.LayoutParams(-1, -1));
+        }
+        if (YuelDress.hasPendant(c)) {
+            TextView paw = text(c, "🐾", 10, 0xFFFFFFFF, false);
+            paw.setGravity(Gravity.CENTER);
+            paw.setBackground(round(YuelDress.accent(c), 999));
+            FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(dp(c, 16), dp(c, 16));
+            pp.gravity = Gravity.END | Gravity.BOTTOM; wrap.addView(paw, pp);
+        }
+        return wrap;
+    }
     private static TextView textBubble(Context c, boolean mine, String s) {
-        TextView t = text(c, s, 15, mine ? 0xFFFFFFFF : text(), false);
-        t.setBackground(round(mine ? brand() : surface(), 16));
+        TextView t = text(c, s, 15, YuelDress.bubbleText(c, mine), false);
+        t.setBackground(YuelDress.bubble(c, mine, 16));
         t.setPadding(dp(c, 13), dp(c, 10), dp(c, 13), dp(c, 10));
         t.setMaxWidth(dp(c, 250));
         t.setLineSpacing(dp(c, 2), 1f);

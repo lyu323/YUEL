@@ -41,7 +41,7 @@ import com.yuel.app.net.YuelTransport;
 
 import java.util.List;
 
-/** YUEL 2.8.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
+/** YUEL 2.9.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
 public final class MainActivity extends AppCompatActivity implements YuelBus.Listener {
     private View[] pages = new View[4];
     private FrameLayout content;
@@ -90,6 +90,14 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             ActivityCompat.requestPermissions(this, need.toArray(new String[0]), 93);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        // 回到前台必定唤醒链路并立即补发，修复"上线了也收不到"
+        try { com.yuel.app.net.YuelService.ensure(this); } catch (Throwable ignored) {}
+        try { YuelRepo.get(this).wakeLink(); } catch (Throwable ignored) {}
+        try { buildDrawer(); } catch (Throwable ignored) {}
+    }
+
     @Override public void onRequestPermissionsResult(int r, String[] p, int[] g) {
         super.onRequestPermissionsResult(r, p, g);
         if (r == 93 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) {
@@ -102,7 +110,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         pages = new View[4];
         updateHeader();
         if ("night".equals(reason) || "profile".equals(reason) || "account".equals(reason)
-                || "member".equals(reason) || "city".equals(reason)) {
+                || "member".equals(reason) || "city".equals(reason) || "dress".equals(reason)) {
             YuelBus.get().unregister(this); recreate(); return;
         }
         show(current);
@@ -442,6 +450,15 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         View dot = new View(this); dot.setBackgroundResource(R.drawable.bg_dot_green);
         FrameLayout.LayoutParams dp2 = new FrameLayout.LayoutParams(UiKit.dp(this, 14), UiKit.dp(this, 14));
         dp2.gravity = Gravity.END | Gravity.BOTTOM; av.addView(dot, dp2);
+        GradientDrawable frame = YuelDress.frame(this);
+        if (frame != null) { View ring = new View(this); ring.setBackground(frame);
+            av.addView(ring, new FrameLayout.LayoutParams(-1, -1)); }
+        if (YuelDress.hasPendant(this)) {
+            TextView paw = UiKit.text(this, "🐾", 16, 0xFFFFFFFF, false);
+            paw.setGravity(Gravity.CENTER); paw.setBackground(UiKit.round(YuelDress.accent(this), 999));
+            FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(UiKit.dp(this, 24), UiKit.dp(this, 24));
+            pp.gravity = Gravity.END | Gravity.BOTTOM; av.addView(paw, pp);
+        }
         top.addView(av);
         LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -467,7 +484,8 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         });
         top.addView(sw);
         p.addView(top);
-        p.addView(UiKit.text(this, "1".equals(r.setting("member", "0")) ? "SVIP8 · 会员" : "普通用户",
+        p.addView(UiKit.text(this, ("1".equals(r.setting("member", "0")) ? "SVIP8 · 会员" : "普通用户")
+                        + " · " + YuelDress.label(this),
                 13, 0xFF6B7280, false), new LinearLayout.LayoutParams(-2, -2));
         ((TextView) p.getChildAt(1)).setPadding(0, UiKit.dp(this, 18), 0, UiKit.dp(this, 16));
         View sep = new View(this); sep.setBackgroundColor(0x22000000);
