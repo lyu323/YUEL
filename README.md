@@ -1,9 +1,30 @@
-# YUEL · 3.12.1
+# YUEL · 3.13.0
 
 全新制作的轻量 IM App，仓库与 App 同名 **YUEL**。
-3.12.1 是紧急回归修复：3.12.0 上线后语音/视频通话/共享屏幕全部用不了。
+3.13.0 主线：共享屏幕真正单向可用 + 整个通话系统角色/采集/UI 重整。
 
-## 3.12.1 关键变化（本次）
+## 3.13.0 关键变化（本次）
+- **Android 14+ 已授权却 0 帧**：诊断串直接给出答案 ——
+  `屏幕采集 帧0/错0/重建0 · 启动失败 · IllegalStateException: Must register a callback before starting capture`。
+  `MediaProjection` 在 Android 14 起要求先 `registerCallback()` 才能 `createVirtualDisplay()`。
+  现在 `startScreen` 注册回调（onStop 只置标志不重入）、`stopScreen` 注销；
+  看门狗在**启动失败 screenOn=false 时也能重建**，不再因 `!screenOn` 直接返回。
+- **两端角色错位（互等对方画面、摄像头帧乱入）**：旧实现两端共用同一个 `kind`，
+  双方都以为自己该采集、又都被提示「等待对方共享屏幕」，结果是黑框 + 双摄像头帧互发
+  （截图里「画面帧 177」与「摄像头 就绪 · 预览 纯回调采集」同时出现）。
+  现在引入 `shareHost` 单向角色：**邀请方是共享方、接收方是观看方**；
+  `invite`/`switch` 信令携带 `sharer`，观看方停自己的摄像头与投影，共享方才起屏幕采集；
+  `switch` 在来电阶段只更新角色，绝不把 `incoming` 改成 `connected` 把接听弄坏。
+- **摄像头只在视频模式出帧**：预览回调加 `K_VIDEO` 判定，`stopCameraAsync()` 统一释放，
+  `guardCamera` 对非视频模式主动停采集；`switchKind` 同步确立唯一共享方并广播。
+- **通话 UI**：状态行改短摘要（角色/画面帧/摄像头/屏幕采集），完整诊断折叠进「链路详情」；
+  接通后副标题从「正在呼叫」改为「与 X 通话中」；共享方黑框改「正在共享本机屏幕」，
+  采集失败时提示重新授权；语音页按图4 做 **2×2 灰圆网格**，视频页按钮按屏宽/列数
+  自适应收缩，**挂断不再被白色控制板裁掉**。
+- **守护**：YEC 新增「屏幕共享单向角色契约」「通话控制板不裁切契约」，
+  YU盾 报告 30 项含「共享角色与通话 UI 守护」；版本 3.13.0 / versionCode 27。
+
+## 3.12.1 关键变化
 - **来电振动一下就退出聊天界面、两台都一样**：3.12.0 为「小窗白描边」调用了
   `small.setBackground(outline)`，而小窗默认是 `local`（**TextureView**）。
   Android 7.0+ 的 `TextureView.setBackgroundDrawable()` 对非空背景直接抛

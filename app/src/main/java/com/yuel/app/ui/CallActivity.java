@@ -44,6 +44,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     /** 3.12.0 图5 微信式：大框默认对面画面，点小窗后大小画面互换 */
     private boolean swapped = false;
     private String designMode = "video";
+    /** 3.13.0 按钮按当前行的列数自适应宽度，杜绝挂断按钮被白色控制板裁掉 */
+    private int controlCols = 5;
     /** 3.12.1 通话页 UI 就绪标志：避免半初始化状态下收到引擎回调 */
     private volatile boolean uiReady = false;
     /** 小窗白描边用独立普通 View，绝不给 TextureView 设背景 */
@@ -183,8 +185,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         detail.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 detailOpen = !detailOpen;
-                detail.setText(detailOpen ? YuelRepo.get(CallActivity.this).status()
-                        + "\n点此收起 ‹" : "链路详情 ›");
+                detail.setText(detailOpen ? YuelCall.get().status() + "\n"
+                        + YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹" : "链路详情 ›");
                 detail.setGravity(detailOpen ? Gravity.START : Gravity.CENTER);
             }
         });
@@ -333,11 +335,24 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     /** 3.10.0 未收到远端画面时给出真实原因，不再让用户对着黑框猜 */
     private void refreshWaiting() {
         if (waiting == null) return;
-        boolean voice = YuelCall.K_VOICE.equals(YuelCall.get().kind());
+        YuelCall call = YuelCall.get();
+        boolean voice = YuelCall.K_VOICE.equals(call.kind());
         if (voice) { waiting.setVisibility(View.GONE); return; }
         if (remote != null && remote.getDrawable() != null) { waiting.setVisibility(View.GONE); return; }
+        // 3.13.0 共享方不再显示「等待对方共享屏幕」（旧版两端都这么说，实际是角色错位）
+        if (call.isShareHost()) {
+            String ss = call.screenStatus();
+            if (ss.contains("失败") || ss.contains("尚未授权") || ss.contains("收回")) {
+                waiting.setVisibility(View.VISIBLE);
+                waiting.setText("本机屏幕采集未就绪\n点「共享屏幕」重新允许系统弹窗");
+            } else {
+                waiting.setVisibility(View.VISIBLE);
+                waiting.setText("正在共享本机屏幕\n对方可在通话页观看，挂断后自动停止采集");
+            }
+            return;
+        }
         waiting.setVisibility(View.VISIBLE);
-        waiting.setText(YuelCall.K_SCREEN.equals(YuelCall.get().kind())
+        waiting.setText(YuelCall.K_SCREEN.equals(call.kind())
                 ? "等待对方共享屏幕…\n对方需在系统弹窗中允许屏幕采集"
                 : "等待对方画面…\n双方需在同一 WiFi，且已允许相机权限");
     }
@@ -352,8 +367,13 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     }
     private void buildControls() {
         controls.removeAllViews();
+        boolean voiceDesign = "voice".equals(designMode);
+        controls.setOrientation(voiceDesign ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        controlCols = voiceDesign ? 2 : 5;
         if (!YuelCall.get().active() && (YuelCall.get().incoming()
                 || "inviting".equals(YuelCall.get().state()))) {
+            controls.setOrientation(LinearLayout.HORIZONTAL);
+            controlCols = YuelCall.get().incoming() ? 2 : 1;
             if (YuelCall.get().incoming()) {
                 controls.addView(btn("接听", 0xFF07C160, new View.OnClickListener() {
                     @Override public void onClick(View v) { YuelCall.get().accept(); buildControls(); }
@@ -369,13 +389,23 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             return;
         }
         boolean voice = "voice".equals(designMode);
+        // 3.13.0 图4 语音页：2×2 灰圆按钮网格，不再挤成一行
+        LinearLayout row1 = voice ? new LinearLayout(this) : null;
+        LinearLayout row2 = voice ? new LinearLayout(this) : null;
+        if (voice) {
+            row1.setOrientation(LinearLayout.HORIZONTAL); row1.setGravity(Gravity.CENTER);
+            row2.setOrientation(LinearLayout.HORIZONTAL); row2.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            rp.topMargin = UiKit.dp(this, 8); row1.setLayoutParams(rp);
+            row2.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        }
         muteBtn = btn(voice ? "静麦机" : "静音频", 0xFF3A4C6B, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean m = !YuelCall.get().muted(); YuelCall.get().setMuted(m);
                 muteBtn.setText(m ? "取消静音" : ("voice".equals(designMode) ? "静麦机" : "静音频"));
             }
         });
-        controls.addView(muteBtn);
+        if (voice) row1.addView(muteBtn); else controls.addView(muteBtn);
         // 3.12.0 图4 语音页：转视频；图5 视频页：切镜头（关闭/开启摄像头）
         if (voice) {
             cameraBtn = btn("转视频", 0xFF3A4C6B, new View.OnClickListener() {
@@ -385,7 +415,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
                     applyDesign(YuelCall.K_VIDEO); ensureLocalCamera();
                 }
             });
-            controls.addView(cameraBtn);
+            row1.addView(cameraBtn);
         } else {
             cameraBtn = btn("切镜头", 0xFF3A4C6B, new View.OnClickListener() {
                 @Override public void onClick(View v) { YuelCall.get().switchCamera(); }
@@ -400,11 +430,12 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
                 speakerBtn.setText(speaker ? "听筒" : "免提");
             }
         });
-        controls.addView(speakerBtn);
+        if (voice) row2.addView(speakerBtn); else controls.addView(speakerBtn);
         if (voice) {
-            controls.addView(btn("挂断", 0xFFE4483C, new View.OnClickListener() {
+            row2.addView(btn("挂断", 0xFFE4483C, new View.OnClickListener() {
                 @Override public void onClick(View v) { YuelCall.get().hangup(); finish(); }
             }));
+            controls.addView(row1); controls.addView(row2);
             return;
         }
         controls.addView(btn("转语通话", 0xFF3A4C6B, new View.OnClickListener() {
@@ -432,9 +463,16 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(bg);
         if (!hang && !voice) { d.setStroke(UiKit.dp(this, 1), 0xFFE6ECF7); }
         t.setBackground(d); t.setGravity(Gravity.CENTER);
-        int sz = UiKit.dp(this, voice ? 68 : 58);
+        // 3.13.0 按屏宽与列数收缩圆按钮，保证 5 个视频按钮（含挂断）完整落在控制板内
+        int pad = voice ? 0 : UiKit.dp(this, 12);
+        int avail = getResources().getDisplayMetrics().widthPixels
+                - UiKit.dp(this, 20) * 2 - pad * 2;
+        int mg = UiKit.dp(this, 4);
+        int cols = Math.max(1, controlCols);
+        int sz = Math.min(UiKit.dp(this, voice ? 68 : 58), avail / cols - mg * 2);
+        sz = Math.max(UiKit.dp(this, 40), sz);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(sz, sz);
-        p.leftMargin = UiKit.dp(this, 5); p.rightMargin = UiKit.dp(this, 5); t.setLayoutParams(p);
+        p.leftMargin = mg; p.rightMargin = mg; t.setLayoutParams(p);
         t.setOnClickListener(l); return t;
     }
     @Override protected void onResume() {
@@ -500,11 +538,16 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             String clock = String.format(java.util.Locale.CHINA, "%02d:%02d", s / 60, s % 60);
             timer.setText(call.active() ? clock : "");
             if (voiceTimer != null) voiceTimer.setText("正在通话 " + clock);
-            status.setText(call.status());
+            status.setText(call.shortStatus());
+            if (call.active() && peerLabel != null) {
+                String who = outgoing ? call.peerNameSafe() : call.peerName();
+                peerLabel.setText("与 " + (who == null || who.isEmpty() ? "好友" : who) + " 通话中");
+            }
             // 3.12.0 采集就绪守护：授权/接听/切模式后摄像头或屏幕采集若没起来，持续重试并显示真实原因
             ensureLocalCamera();
             if (waiting != null && waiting.getVisibility() == View.VISIBLE) refreshWaiting();
-            if (detailOpen) detail.setText(YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹");
+            if (detailOpen) detail.setText(YuelCall.get().status() + "\n"
+                    + YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹");
             if ("noanswer".equals(call.state())) finish();
             }
         });
@@ -516,8 +559,13 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         // 3.12.1 对端切画面类型时标题/主题同步刷新，不再出现标题串台
         String k = YuelCall.get().kind();
         if (title != null) title.setText(kindLabel(k));
-        if (peerLabel != null) peerLabel.setText(outgoing ? "正在呼叫 " + YuelCall.get().peerNameSafe()
-                : YuelCall.get().peerName() + " 邀请你" + kindLabel(k));
+        if (peerLabel != null) {
+            if ("connected".equals(callState)) {
+                String who = outgoing ? YuelCall.get().peerNameSafe() : YuelCall.get().peerName();
+                peerLabel.setText("与 " + (who == null || who.isEmpty() ? "好友" : who) + " 通话中");
+            } else peerLabel.setText(outgoing ? "正在呼叫 " + YuelCall.get().peerNameSafe()
+                    : YuelCall.get().peerName() + " 邀请你" + kindLabel(k));
+        }
         applyDesign(k);
         ensureLocalCamera();
         if (info != null && !info.isEmpty()) status.setText(info);

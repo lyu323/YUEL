@@ -166,6 +166,14 @@ public final class YuShield {
                 + "通话页异常经 reportUiError 计数写进 status，单页异常不再杀进程\n"
                 + "摄像头 cameraStarting 单次在途 + 复用存活相机线程，杜绝双 Camera.open 竞态与线程泄漏\n"
                 + "修正护栏 V3 selfTest 签名断言（yec-stability-v3 前缀）", safe);
+        r.add("共享角色与通话 UI 守护", "3.13.0 修复 Android 14+ MediaProjection 必须先 registerCallback \n"
+                + "否则 createVirtualDisplay 抛 Must register a callback before starting capture，\n"
+                + "已授权仍 0 帧；startScreen 注册回调、stopScreen 注销，onStop 只置标志不重入\n"
+                + "共享屏幕改为单向：shareHost 记录共享方，邀请方为共享方、接收方为观看方，\n"
+                + "switch 信令携带 sharer，观看方停自己的摄像头/投影，杜绝两端互等与摄像头帧乱入\n"
+                + "相机回调只在 K_VIDEO 出帧；guardScreen 对观看方不采集、对共享方启动失败也能重建\n"
+                + "通话页：状态行短摘要、完整诊断折叠进链路详情，副标题接通后同步；\n"
+                + "语音页 2×2 灰圆网格，视频按钮按屏宽/列数自适应，挂断不再被白色控制板裁掉", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -173,7 +181,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 29
+        return SIGNATURE.contains("1.0.0") && r.size() >= 30
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

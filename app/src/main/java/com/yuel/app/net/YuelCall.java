@@ -54,6 +54,10 @@ public final class YuelCall {
     private volatile Listener listener;
     private Context c;
     private volatile String callId = "", peerId = "", peerIp = "", caller = "", kind = K_VOICE;
+    /** 3.13.0 共享屏幕是单向的：shareHost 记录正在共享本机屏幕的一方 id，
+     *  旧实现两端共用同一个 kind，双方都以为自己该采集、又都被要求等对方画面，
+     *  结果两边黑框 + 摄像头帧乱入（诊断里画面帧和摄像头同时就绪）。 */
+    private volatile String shareHost = "";
     private volatile String state = "idle";
     private volatile boolean incoming = false, active = false, muted = false;
     private volatile long startTs = 0, framesIn = 0, framesOut = 0, bytesIn = 0, bytesOut = 0;
@@ -143,6 +147,16 @@ public final class YuelCall {
         return peerId.isEmpty() ? "局域网好友" : peerId;
     }
     public String kind() { return kind; }
+    private String safeSelf() {
+        try {
+            if (c == null) c = YuelRepo.appContext();
+            return c == null ? "" : YuelRepo.get(c).selfId();
+        } catch (Throwable ignored) { return ""; }
+    }
+    public boolean isShareHost() {
+        return K_SCREEN.equals(kind) && !shareHost.isEmpty() && shareHost.equals(safeSelf());
+    }
+    public boolean isShareViewer() { return K_SCREEN.equals(kind) && !isShareHost(); }
     public boolean incoming() { return incoming; }
     public boolean active() { return active; }
     public boolean muted() { return muted; }
@@ -176,7 +190,7 @@ public final class YuelCall {
             j.put("t", "call"); j.put("action", action); j.put("id", cid);
             j.put("from", YuelRepo.get(c).selfId()); j.put("to", to);
             j.put("name", YuelRepo.get(c).selfName()); j.put("kind", kind);
-            j.put("sid", sid);
+            j.put("sharer", shareHost); j.put("sid", sid);
             YecProtocol.sign(j);
             String packet = j.toString();
             signalsOut++;
@@ -198,7 +212,7 @@ public final class YuelCall {
             j.put("t", "call"); j.put("action", "callack"); j.put("id", cid);
             j.put("from", YuelRepo.get(c).selfId()); j.put("to", to);
             j.put("name", YuelRepo.get(c).selfName()); j.put("kind", kind);
-            j.put("sid", origSid);
+            j.put("sharer", shareHost); j.put("sid", origSid);
             YecProtocol.sign(j);
             YuelTransport.get().sendCallSignal(j.toString(),
                     !peerIp.isEmpty() && !peerIp.startsWith("bt:") ? peerIp : findIp(to));
@@ -246,6 +260,7 @@ public final class YuelCall {
         String ip = lp.ip;
         callId = "c_" + YuelDb.newId();
         peerId = lp.id; peerIp = ip; kind = k; caller = YuelRepo.get(c).selfName();
+        shareHost = K_SCREEN.equals(k) ? YuelRepo.get(c).selfId() : "";
         ringReceived = false;
         incoming = false; active = false; startTs = 0;
         inviteTs = System.currentTimeMillis(); lastInviteTs = inviteTs; inviteRetry = 0;
@@ -302,7 +317,7 @@ public final class YuelCall {
             camera.setPreviewCallbackWithBuffer(new android.hardware.Camera.PreviewCallback() {
                 @Override public void onPreviewFrame(byte[] data, android.hardware.Camera cam) {
                     try {
-                        if (mediaRunning) {
+                        if (mediaRunning && K_VIDEO.equals(kind)) {
                             YuvImage y = new YuvImage(data, android.graphics.ImageFormat.NV21, 320, 240, null);
                             ByteArrayOutputStream o = new ByteArrayOutputStream();
                             y.compressToJpeg(new android.graphics.Rect(0, 0, 320, 240), 40, o);
@@ -337,7 +352,9 @@ public final class YuelCall {
     public boolean cameraAlive() { return camera != null; }
     /** 3.12.0 摄像头就绪守护：接听/授权/切回视频后若采集没起来，用已有预览纹理限频重试 */
     public synchronized void guardCamera() {
-        if (!active || !mediaRunning || !K_VIDEO.equals(kind) || camera != null || cameraStarting) return;
+        if (!active || !mediaRunning) return;
+        if (!K_VIDEO.equals(kind)) { if (camera != null) stopCameraAsync(); return; }
+        if (camera != null || cameraStarting) return;
         long now = System.currentTimeMillis();
         if (now - lastCameraRetry < 2000L) return;
         lastCameraRetry = now;
@@ -372,6 +389,8 @@ public final class YuelCall {
             // 回执：主叫据此知道 invite 真正到了对端，停重发并提示"对方已响铃"
             signalTo("ring", from, id);
             kind = j.optString("kind", K_VOICE); caller = j.optString("name", "YUEL 用户");
+            shareHost = K_SCREEN.equals(kind) ? from : ""; // 邀请方才是共享方，本机是观看方
+            if (K_SCREEN.equals(kind)) { stopCameraAsync(); stopScreen(); }
             incoming = true; active = false;
             setState("incoming", caller + " 来电");
             try { YuelService.ensure(c); } catch (Throwable ignored) {}
@@ -412,10 +431,23 @@ public final class YuelCall {
             reset();
         } else if ("switch".equals(action)) {
             kind = j.optString("kind", kind);
-            setState("connected", "画面类型已切换");
+            if (K_SCREEN.equals(kind)) {
+                shareHost = j.optString("sharer", from);
+                // 本机是观看方：停掉自己的摄像头与屏幕采集，绝不双发画面
+                if (!isShareHost()) stopScreen();
+                stopCameraAsync();
+            } else {
+                shareHost = "";
+                stopScreen();
+            }
+            // 3.13.0 来电前收到的 switch 只更新角色，绝不把 incoming 改成 connected，
+            // 否则 accept() 的 "incoming" 判定失效、来电接不起来
+            if (active) setState("connected", "画面类型已切换");
         }
     }
-    private void reset() { callId = ""; peerId = ""; peerIp = ""; caller = ""; startTs = 0; }
+    private void reset() {
+        callId = ""; peerId = ""; peerIp = ""; caller = ""; startTs = 0; shareHost = "";
+    }
 
     public void accept() {
         if (!"incoming".equals(state)) return;
@@ -440,24 +472,31 @@ public final class YuelCall {
         catch (Throwable ignored) {}
     }
     /** 通话中切换为共享屏幕/视频：通知对端更新画面类型，并真实切换本端采集源 */
+    /** 3.13.0 统一停摄像头：只标记一次，释放放相机线程；避免双 open 竞态与旧帧污染共享画面 */
+    private synchronized void stopCameraAsync() {
+        final android.hardware.Camera old = camera;
+        camera = null;
+        if (old == null) return;
+        if (camHandler != null) camHandler.post(new Runnable() {
+            @Override public void run() {
+                try { old.setPreviewCallbackWithBuffer(null); old.stopPreview(); old.release(); }
+                catch (Throwable ignored) {}
+            }
+        });
+        else try { old.setPreviewCallbackWithBuffer(null); old.stopPreview(); old.release(); }
+        catch (Throwable ignored) {}
+    }
+    /** 3.13.0 切换画面类型时同步确立唯一的共享方并广播，观看方不再自己采集 */
     public void switchKind(String k) {
-        if (k == null || k.equals(kind)) return;
+        if (k == null) return;
+        boolean changed = !k.equals(kind);
         kind = k;
-        // 3.10.0：切到共享屏幕后摄像头仍在逐帧发旧画面，会污染对端屏幕画面；切回视频要重新开
-        if (!K_VIDEO.equals(k) && camera != null) {
-            final android.hardware.Camera old = camera;
-            camera = null;
-            if (camHandler != null) camHandler.post(new Runnable() {
-                @Override public void run() {
-                    try { old.setPreviewCallbackWithBuffer(null); old.stopPreview(); old.release(); }
-                    catch (Throwable ignored) {}
-                }
-            });
-        } else if (K_VIDEO.equals(k) && active && camera == null) {
-            stopScreen();
-            startCamera(localTexture);
-        }
-        signal("switch");
+        shareHost = K_SCREEN.equals(k) ? safeSelf() : "";
+        if (!K_SCREEN.equals(k)) stopScreen();
+        if (!K_VIDEO.equals(k)) stopCameraAsync();
+        else if (active && camera == null && !cameraStarting) startCamera(localTexture);
+        // 授权完成但 kind 早已是 screen 时也要发一次，让对端明确变成观看方
+        if (changed || K_SCREEN.equals(k)) signal("switch");
     }
 
     // ---------- 媒体通道 ----------
@@ -494,13 +533,14 @@ public final class YuelCall {
         frameSeen.clear();
         startAudio();
         if (K_VIDEO.equals(kind)) startCamera(localTexture);
-        else if (K_SCREEN.equals(kind)) {
+        else stopCameraAsync();
+        if (K_SCREEN.equals(kind) && isShareHost()) {
             // 3.12.0 共享方常在对方接听前就完成系统授权，那时 mediaRunning=false，
             // startScreen 已装配但帧全被 sendDatagram 丢弃；接通后必须显式恢复/重装配采集。
             lastScreenFrame = System.currentTimeMillis();
             if (!screenOn && projection != null && screenWidth > 0)
                 attachScreen(screenWidth, screenHeight, screenDpi);
-        }
+        } else if (K_SCREEN.equals(kind)) stopScreen();
     }
     /** 3.8.0 权限在通话页动态授予后重启媒体通道：此前 startMedia 已失败会永久无声无画 */
     public synchronized void restartMedia() {
@@ -727,10 +767,25 @@ public final class YuelCall {
         });
     }
     /** 屏幕共享：MediaProjection 用户授权后由 VirtualDisplay + ImageReader 逐帧采集 */
+    /** 3.13.0 Android 14+ 要求 MediaProjection 先 registerCallback 再 createVirtualDisplay，
+     *  否则抛 IllegalStateException: Must register a callback before starting capture —— 图三
+     *  诊断「屏幕采集 启动失败 · IllegalStateException」正是这个，已授权却永远 0 帧。 */
+    private MediaProjection.Callback projectionCb;
     public void startScreen(MediaProjection mp, int width, int height, int dpi) {
         if (mp == null || c == null) { screenDiag = "授权为空"; return; }
         stopScreen();
         projection = mp;
+        try {
+            projectionCb = new MediaProjection.Callback() {
+                @Override public void onStop() {
+                    // 系统/用户收回授权：只置标志，不回调 stopScreen 造成重入
+                    if (screenOn) { screenOn = false; screenDiag = "系统收回屏幕采集授权"; }
+                }
+            };
+            projection.registerCallback(projectionCb, null);
+        } catch (Throwable t) {
+            screenDiag = "回调注册失败 · " + shortErr(t);
+        }
         screenWidth = width; screenHeight = height; screenDpi = dpi;
         attachScreen(width, height, dpi);
     }
@@ -788,16 +843,26 @@ public final class YuelCall {
     /** 3.12.0 屏幕采集看门狗：VirtualDisplay 在部分 ROM 上会停在授权时刻不投帧，
      *  4 秒无帧即重建采集链路（复用已授权的 MediaProjection），不再让用户对着黑框猜。 */
     public synchronized void guardScreen() {
-        if (!K_SCREEN.equals(kind) || !screenOn) return;
+        if (!K_SCREEN.equals(kind)) return;
+        if (!isShareHost()) {
+            // 观看方不采集：任何残留的投影/摄像头都收掉，避免双发画面
+            if (screenOn) stopScreen();
+            screenDiag = "观看方 · 等待对方屏幕画面";
+            return;
+        }
         long now = System.currentTimeMillis();
         if (!active || !mediaRunning) {
             screenDiag = "采集就绪 · 等待通话接通";
             lastScreenFrame = now;
             return;
         }
+        if (projection == null || screenWidth <= 0) {
+            screenDiag = "尚未授权屏幕采集 · 点「共享屏幕」";
+            return;
+        }
+        // 3.13.0 启动失败时 screenOn=false 也要能重建，不再因 !screenOn 直接返回
         if (now - lastScreenFrame < 4000L || now - lastScreenGuard < 2500L) return;
         lastScreenGuard = now;
-        if (projection == null) { screenDiag = "授权已失效，请重新允许屏幕采集"; return; }
         screenRebuilds++;
         lastScreenFrame = now;
         try { if (vd != null) vd.release(); } catch (Throwable ignored) {}
@@ -816,7 +881,11 @@ public final class YuelCall {
         try { if (vd != null) vd.release(); } catch (Throwable ignored) {}
         try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
         try { if (projection != null) projection.stop(); } catch (Throwable ignored) {}
+        try { if (projection != null && projectionCb != null) projection.unregisterCallback(projectionCb); }
+        catch (Throwable ignored) {}
+        projectionCb = null;
         vd = null; imageReader = null; projection = null;
+        screenWidth = 0; screenHeight = 0; screenDpi = 0;
         try { if (screenThread != null) screenThread.quitSafely(); } catch (Throwable ignored) {}
         screenThread = null; screenHandler = null;
     }
@@ -845,6 +914,19 @@ public final class YuelCall {
         stopScreen();
         try { if (camThread != null) camThread.quitSafely(); } catch (Throwable ignored) {}
         camThread = null; camHandler = null;
+    }
+    /** 3.13.0 通话页状态行只显示短摘要；完整诊断折叠进「链路详情」 */
+    public String shortStatus() {
+        String x = stateLabel(state) + (active ? " · " + (elapsedMs() / 1000) + "s" : "");
+        if ("inviting".equals(state))
+            x += ringReceived ? " · 对方已响铃" : " · 已重呼 " + inviteRetry + " 次";
+        if (K_SCREEN.equals(kind))
+            x += isShareHost() ? " · 正在共享本机屏幕" : " · 等待对方屏幕画面";
+        else if (K_VIDEO.equals(kind)) x += " · 画面 " + framesVideoIn + " 帧";
+        x += " · 摄像头 " + cameraDiag;
+        if (K_SCREEN.equals(kind)) x += " · " + screenStatus();
+        if (uiErrors > 0) x += " · " + callUiStatus();
+        return x;
     }
     public String status() {
         return stateLabel(state) + (active ? " · " + (elapsedMs() / 1000) + "s" : "")
