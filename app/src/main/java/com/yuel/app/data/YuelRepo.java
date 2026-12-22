@@ -23,18 +23,25 @@ public final class YuelRepo {
     private final Context c;
     private final YuelDb db;
     private static volatile String ACTIVE_CONV = "";
+    /** 3.9.0 索引消息已发但 TCP 文件没送达的任务：key -> "真实路径|wire"，对端上线/唤醒时补发 */
+    private final java.util.Map<String, String> pendingMedia =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<String, String>());
     public static void setActiveConv(String id) { ACTIVE_CONV = id == null ? "" : id; }
     public static String activeConv() { return ACTIVE_CONV; }
 
     private YuelRepo(Context ctx) { c = ctx; db = YuelDb.get(ctx); ensureAccount(); }
 
     private void ensureAccount() {
-        if (db.activeAccount() == null) {
-            ContentValues v = new ContentValues();
-            v.put("id", "y_" + YuelDb.newId()); v.put("name", "林囚宇");
-            v.put("avatar", 0); v.put("active", 1); v.put("ts", System.currentTimeMillis());
-            db.put("accounts", v);
-        }
+        if (db.activeAccount() != null) return;
+        // 3.9.0：账号表为空时复用安装级 yuel_id 重建，绝不随机生成新身份。
+        // 旧实现每次都 newId()，覆盖升级/备份恢复后 selfId 一变，好友名字与会话全部对不上。
+        String aid = db.setting("yuel_id", "");
+        if (aid == null || !aid.startsWith("y_")) aid = "y_" + YuelDb.newId();
+        ContentValues v = new ContentValues();
+        v.put("id", aid); v.put("name", "林囚宇");
+        v.put("avatar", 0); v.put("active", 1); v.put("ts", System.currentTimeMillis());
+        db.put("accounts", v);
+        db.setSetting("yuel_id", aid);
     }
     public String selfId() {
         YuelModels.Account a = db.activeAccount();
@@ -207,7 +214,9 @@ public final class YuelRepo {
         } catch (Exception e) { return false; }
         // wireName: YUELF|key|conv|kind|display —— 接收端据此落库，不依赖发送方路径
         String wire = "YUELF|" + key + "|" + convId + "|" + kind + "|" + name;
-        YuelTransport.get().sendMediaFile(file, wire);
+        // 3.9.0 文件未投递成功时进补发队列，不再出现「已送达」但对面永远收不到文件
+        if (YuelTransport.get().sendMediaFile(file, wire) == 0)
+            pendingMedia.put(key, file.getAbsolutePath() + "|" + wire);
         YuelBus.get().post("message");
         return true;
     }
@@ -449,10 +458,30 @@ public final class YuelRepo {
         return n;
     }
     /** 任意页面回到前台都唤醒一次链路：发 HELLO + 立即补发待送达包 */
+    /** 3.9.0 对端上线 / 页面回前台 / 补发周期触发：把未送达的真实媒体文件再投递一次 */
+    public synchronized int flushPendingMedia() {
+        if (pendingMedia.isEmpty()) return 0;
+        int sent = 0;
+        java.util.List<String> done = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<String, String> e
+                : new java.util.ArrayList<>(pendingMedia.entrySet())) {
+            String[] parts = e.getValue().split("\\|", 2);
+            java.io.File f = new java.io.File(parts[0]);
+            if (!f.exists()) { done.add(e.getKey()); continue; }
+            try {
+                if (YuelTransport.get().sendMediaFile(f, parts[1]) > 0) { done.add(e.getKey()); sent++; }
+            } catch (Throwable ignored) {}
+        }
+        for (String k : done) pendingMedia.remove(k);
+        return sent;
+    }
+    public int pendingMediaCount() { return pendingMedia.size(); }
+
     public void wakeLink() {
         try {
             checkRefunds();
             YuelTransport.get().sendHello(true, null);
+            flushPendingMedia();
             retryUndelivered();
             YuelBus.get().post("peer");
         } catch (Throwable ignored) {}
@@ -498,6 +527,28 @@ public final class YuelRepo {
     }
     public java.util.List<YuelModels.Peer> activePeers() { return db.activePeers(); }
 
+    /** 3.9.0 按昵称把旧会话迁移到当前在线的真实对端 id；唯一匹配才动，避免误并两个好友 */
+    private void healConversationPeer(String liveId, String name) {
+        if (liveId == null || liveId.isEmpty() || name == null || name.isEmpty()) return;
+        try {
+            android.database.Cursor same = db.raw("SELECT COUNT(*) FROM conversations WHERE peer_id=?",
+                    new String[]{liveId});
+            int n = 0; try { if (same.moveToFirst()) n = same.getInt(0); } finally { same.close(); }
+            if (n > 0) return;
+            android.database.Cursor old = db.raw("SELECT id,peer_id FROM conversations"
+                    + " WHERE kind=0 AND name=? AND peer_id IS NOT NULL AND substr(peer_id,1,2)<>'u_'"
+                    + " AND peer_id<>''", new String[]{name});
+            String cid = "", oldPeer = ""; int cnt = 0;
+            try { while (old.moveToNext()) { cnt++; if (cnt == 1) { cid = old.getString(0); oldPeer = old.getString(1); } } }
+            finally { old.close(); }
+            if (cnt != 1 || cid.isEmpty() || oldPeer.isEmpty()) return;
+            db.exec("UPDATE conversations SET peer_id=? WHERE id=?", liveId, cid);
+            // 单据里的 peer 字段同步，保证领取/退还回执能找到正确对端
+            db.exec("UPDATE purses SET peer=? WHERE peer=?", liveId, oldPeer);
+            YuelBus.get().post("conversation"); YuelBus.get().post("peer");
+        } catch (Throwable ignored) {}
+    }
+
     /** 网络收包统一入口（UDP / TCP / 蓝牙线程共用），自带对端 IP 自愈与 ack。 */
     public void onPacket(String json, String ip) {
         try {
@@ -541,11 +592,16 @@ public final class YuelRepo {
                 v.put("status", j.optString("status", "在线"));
                 v.put("city", j.optString("city", ""));
                 db.put("peers", v);
+                // 3.9.0 身份漂移自愈：对端换了 id（升级/重装/切账号）但昵称没变时，
+                // 把旧会话的 peer_id 迁移到新 id，旧聊天记录与好友名原样保留、重新在线
+                healConversationPeer(pid, j.optString("name", ""));
                 try { YecCrypto.resyncPeer("msg", pid, j.optString("ep", "")); } catch (Throwable ignored) {}
                 if (j.optInt("reply", 0) == 1 && !bt) YuelTransport.get().sendHello(false, ip);
                 // 2.9.0：任意 HELLO 都视为"对端上线"信号，定向 + 全通道立即补发，
                 // 覆盖对方离线 / 后台被杀 / 滑掉后台后再上线仍收不到消息的场景
                 try { retryUndelivered(effIp); } catch (Throwable ignored) {}
+                // 3.9.0 任意 HELLO 都视为对端上线，顺带补发此前没送到的语音/图片文件
+                try { flushPendingMedia(); } catch (Throwable ignored) {}
                 YuelBus.get().post("peer");
                 return;
             }
@@ -683,7 +739,8 @@ public final class YuelRepo {
     }
     /** 业务闭环状态：供链路诊断与 YU盾 报告展示真实数据 */
     public String status() {
-        return "待送达 " + db.pendingCount() + " 包 · 媒体收件箱 " + db.inboxCount()
+        return "待送达 " + db.pendingCount() + " 包 · 待发媒体 " + pendingMediaCount()
+                + " 个 · 媒体收件箱 " + db.inboxCount()
                 + " 个 · 到账 " + db.transferCount() + " 笔 · 单据 " + db.purseCount(null)
                 + " 张（待领取 " + db.purseCount(YuelDb.P_PENDING) + " / 已领取 "
                 + db.purseCount(YuelDb.P_CLAIMED) + " / 已退还 " + db.purseCount(YuelDb.P_REFUNDED)

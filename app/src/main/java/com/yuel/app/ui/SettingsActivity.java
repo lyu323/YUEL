@@ -206,7 +206,8 @@ public final class SettingsActivity extends AppCompatActivity {
     private void general() {
         new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("通用")
             .setItems(new String[]{"夜间模式（当前：" + (UiKit.dark ? "夜间" : "日间") + "）",
-                    "切换 App 图标（当前：" + YuelIconSwitcher.label(this) + "）"},
+                    "切换 App 图标（当前：" + YuelIconSwitcher.label(this) + "）",
+                    "恢复默认外观（主题 / 装扮 / 夜间 / 图标）"},
                 new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         if (w == 0) {
@@ -216,11 +217,23 @@ public final class SettingsActivity extends AppCompatActivity {
                             AppCompatDelegate.setDefaultNightMode(to
                                     ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
                             YuelBus.get().post("night"); recreate();
-                        } else {
+                        } else if (w == 1) {
                             YuelIconSwitcher.use(SettingsActivity.this,
                                     !YuelIconSwitcher.isBlackGold(SettingsActivity.this));
                             toast("已切换为 " + YuelIconSwitcher.label(SettingsActivity.this) + "，桌面图标稍后刷新");
                             recreate();
+                        } else {
+                            // 3.9.0 升级后若觉得界面/颜色全变了，一键回到出厂外观（不碰聊天与账本数据）
+                            YuelRepo r0 = YuelRepo.get(SettingsActivity.this);
+                            for (String k : com.yuel.app.ui.YuelDress.SLOTS) r0.setSetting(k, "");
+                            r0.setSetting("dress_active", "");
+                            r0.setSetting("night", "0");
+                            YuelDress.sync(SettingsActivity.this);
+                            UiKit.dark = false;
+                            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
+                            YuelIconSwitcher.use(SettingsActivity.this, false);
+                            YuelBus.get().post("dress"); YuelBus.get().post("theme"); YuelBus.get().post("night");
+                            toast("已恢复默认外观（聊天记录与账本不变）"); recreate();
                         }
                     }
                 }).setNegativeButton("取消", null).show();

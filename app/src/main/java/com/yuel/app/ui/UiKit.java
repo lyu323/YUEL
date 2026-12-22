@@ -596,15 +596,27 @@ public final class UiKit {
         if (path == null || path.isEmpty()) return;
         if (path.equals(voicePlaying)) { stopAudio(); return; }
         stopAudio();
+        android.media.MediaPlayer mp = null;
         try {
-            android.media.MediaPlayer mp = new android.media.MediaPlayer();
+            mp = new android.media.MediaPlayer();
+            mp.setAudioStreamType(android.media.AudioManager.STREAM_MUSIC);
             mp.setDataSource(path); mp.prepare(); mp.start();
             mp.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
                 @Override public void onCompletion(android.media.MediaPlayer m) { stopAudio(); }
             });
+            mp.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
+                @Override public boolean onError(android.media.MediaPlayer m, int what, int extra) {
+                    stopAudio(); return true;
+                }
+            });
             voicePlayer = mp; voicePlaying = path;
         } catch (Throwable ignored) {
-            android.widget.Toast.makeText(c, "该语音文件无法播放", android.widget.Toast.LENGTH_SHORT).show();
+            // 3.9.0 播放失败必须释放解码器，否则连续点几条语音后会耗尽 MediaPlayer 资源
+            try { if (mp != null) mp.release(); } catch (Throwable ignored2) {}
+            android.widget.Toast.makeText(c,
+                    new java.io.File(path).exists()
+                            ? "该语音文件编码不完整或仍在传输中" : "语音文件不存在或仍在传输中",
+                    android.widget.Toast.LENGTH_SHORT).show();
         }
     }
     public static synchronized void stopAudio() {

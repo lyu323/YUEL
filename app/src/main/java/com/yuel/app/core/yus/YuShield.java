@@ -132,6 +132,12 @@ public final class YuShield {
                 + "通话页授权后重启媒体、Android 14 投屏前台服务就绪后再取 MediaProjection\n"
                 + "领取后真实回送 type=7「已收款」加密消息（ack/补发），控制包兜底按 tid 幂等插卡\n"
                 + "修复聊天标题「在线 · 在线 · 桂平」重复与转账卡片倒计时折行", safe);
+        r.add("通话媒体与身份稳定守护", "3.9.0 新增 TCP 19880 媒体专线：UDP 19879 被 AP 隔离仍送音频/画面帧\n"
+                + "接收侧按 YEC 帧序号去重，双通道同时到达不会重叠出杂音\n"
+                + "短录音 stop/release 拆分，容器未写完不发坏 m4a；MediaPlayer 失败释放解码器\n"
+                + "媒体文件优先活跃对端 + 未送达进补发队列，对端上线自动补发\n"
+                + "DB v12 安装级 yuel_id 稳定、accounts 对齐、HELLO 按昵称自愈旧会话 peer_id\n"
+                + "设置→通用「恢复默认外观」；本机账本会话引导与清空本地记录", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -139,7 +145,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 24
+        return SIGNATURE.contains("1.0.0") && r.size() >= 25
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

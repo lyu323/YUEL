@@ -14,7 +14,7 @@ import java.util.UUID;
 public final class YuelDb extends SQLiteOpenHelper {
     private static final String PURSE_SQL = "CREATE TABLE purses(tid TEXT PRIMARY KEY, direction TEXT, amt REAL, note TEXT, gift INTEGER, peer TEXT, conv TEXT, mid TEXT, ts INTEGER, expire INTEGER, state TEXT, claim_ts INTEGER)";
     public static final String NAME = "yuel.db";
-    public static final int VER = 11;
+    public static final int VER = 12;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -42,6 +42,33 @@ public final class YuelDb extends SQLiteOpenHelper {
         seed(d);
     }
     @Override public void onUpgrade(SQLiteDatabase d, int a, int b) {
+        if (a < 12) {
+            // 3.9.0 身份漂移修复：覆盖升级/备份恢复后 accounts 可能与安装级 yuel_id 不一致，
+            // 导致 selfId 变化、对端把本机当新好友、旧会话显示「等待对方上线」、名字全变。
+            // 这里把活跃账号对齐回 yuel_id，只补身份、不动任何外观设置与聊天数据。
+            try {
+                Cursor y = d.rawQuery("SELECT v FROM settings WHERE k='yuel_id'", null);
+                String aid = "";
+                try { if (y.moveToFirst()) aid = y.getString(0); } finally { y.close(); }
+                if (aid != null && aid.startsWith("y_")) {
+                    Cursor ac = d.rawQuery("SELECT COUNT(*) FROM accounts WHERE active=1", null);
+                    int n = 0; try { if (ac.moveToFirst()) n = ac.getInt(0); } finally { ac.close(); }
+                    if (n == 0) {
+                        ContentValues v = new ContentValues();
+                        v.put("id", aid); v.put("name", "林囚宇");
+                        v.put("avatar", 0); v.put("active", 1);
+                        v.put("ts", System.currentTimeMillis());
+                        d.insertWithOnConflict("accounts", null, v, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE);
+                    } else {
+                        Cursor idc = d.rawQuery("SELECT id FROM accounts WHERE active=1 LIMIT 1", null);
+                        String cur = "";
+                        try { if (idc.moveToFirst()) cur = idc.getString(0); } finally { idc.close(); }
+                        if (cur != null && !cur.isEmpty() && !cur.equals(aid))
+                            setRaw(d, "yuel_id", cur); // 账号为准，保持现有会话引用不变
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
         // 2.1.0：增量建新表，旧数据（会话/联系人/消息/账本）完整保留
         if (a < 2) {
             d.execSQL("CREATE TABLE IF NOT EXISTS favorites(id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, title TEXT, content TEXT, ts INTEGER)");

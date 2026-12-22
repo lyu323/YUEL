@@ -41,7 +41,7 @@ import java.nio.ByteBuffer;
  *  视频用 Camera NV21 → YuvImage JPEG 逐帧；共享屏幕用 MediaProjection + ImageReader 逐帧。
  *  不依赖 WebRTC 等外部 SDK，全部走 Android 框架 API，在已发现的同一局域网对端之间工作。 */
 public final class YuelCall {
-    public static final int MEDIA_PORT = 19879;
+    public static final int MEDIA_PORT = 19879, MEDIA_TCP_PORT = 19880;
     public static final String K_VOICE = "voice", K_VIDEO = "video", K_SCREEN = "screen";
     private static final int RATE = 16000, AUDIO_BUF = 640;
     private static final YuelCall I = new YuelCall();
@@ -97,6 +97,17 @@ public final class YuelCall {
     private void stopRingTimeout() { main.removeCallbacks(ringTimeout); }
     private volatile boolean mediaRunning = false;
     private DatagramSocket sock;
+    private java.net.ServerSocket mediaTcpServer;
+    private java.net.Socket mediaTcpSock;
+    private java.io.DataOutputStream mediaTcpOut;
+    private volatile long mediaTcpOk = 0, mediaTcpFail = 0, lastDeliveredSeq = -1;
+    private final Object tcpLock = new Object();
+    private final java.util.Set<Long> frameSeen = java.util.Collections.synchronizedSet(
+            new java.util.LinkedHashSet<Long>() {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<Long, Boolean> e) {
+                    return size() > 256;
+                }
+            });
     private AudioRecord recorder; private AudioTrack track;
     private android.hardware.Camera camera;
     private HandlerThread camThread; private Handler camHandler;
@@ -412,24 +423,15 @@ public final class YuelCall {
                             byte[] payload = YecCipher.openFrame(YecKeyVault.voipKey(),
                                     "broadcast", "yuel-lan", framed);
                             if (payload == null) { YecCrypto.frameRejected(); continue; }
-                            YecCrypto.frameOpened(); framesIn++;
-                            if (p.getData()[0] == 0) {
-                                if (track != null) track.write(payload, 0, payload.length);
-                            } else {
-                                final Bitmap bm = BitmapFactory.decodeByteArray(payload, 0, payload.length);
-                                if (bm != null) main.post(new Runnable() {
-                                    @Override public void run() {
-                                        Listener l = listener;
-                                        if (l != null) try { l.onRemoteFrame(bm); } catch (Throwable ignored) {}
-                                    }
-                                });
-                            }
+                            deliverFrame(p.getData()[0], YecCipher.lastFrameSeq(), payload);
                         } catch (Throwable ignored) {}
                     }
                 }
             }, "yuel-call-recv");
             t.setDaemon(true); t.start();
+            startMediaTcpServer();
         } catch (Throwable ignored) { mediaRunning = false; return; }
+        frameSeen.clear();
         startAudio();
         if (K_VIDEO.equals(kind)) startCamera(null);
     }
@@ -439,19 +441,111 @@ public final class YuelCall {
         stopMedia();
         startMedia();
     }
+    /** 3.9.0 UDP 与 TCP 媒体帧共用入口：按 YEC 帧序号去重，避免双通道同时到达造成音频重叠/杂音 */
+    private void deliverFrame(byte tag, long seq, byte[] payload) {
+        if (seq >= 0 && !frameSeen.add(seq)) return;
+        YecCrypto.frameOpened(); framesIn++;
+        if (tag == 0) {
+            if (track != null) track.write(payload, 0, payload.length);
+        } else {
+            final Bitmap bm = BitmapFactory.decodeByteArray(payload, 0, payload.length);
+            if (bm != null) main.post(new Runnable() {
+                @Override public void run() {
+                    Listener l = listener;
+                    if (l != null) try { l.onRemoteFrame(bm); } catch (Throwable ignored) {}
+                }
+            });
+        }
+        lastDeliveredSeq = seq;
+    }
+
+    /** 3.9.0 TCP 媒体专线：UDP 19879 被 AP 隔离/丢包时，音频与画面仍可经 TCP 19880 到达。
+     *  帧格式 [4字节长度][1字节tag][YEC 帧]，与 UDP 共用同一套加密与序号去重。 */
+    private void startMediaTcpServer() {
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                java.net.ServerSocket ss = null;
+                try {
+                    ss = new java.net.ServerSocket(); ss.setReuseAddress(true);
+                    ss.bind(new java.net.InetSocketAddress(MEDIA_TCP_PORT));
+                    mediaTcpServer = ss;
+                    while (mediaRunning) {
+                        final java.net.Socket sk = ss.accept();
+                        Thread r = new Thread(new Runnable() {
+                            @Override public void run() { readMediaTcp(sk); }
+                        }, "yuel-media-tcp-read");
+                        r.setDaemon(true); r.start();
+                    }
+                } catch (Throwable ignored) {}
+                finally { if (ss != null) try { ss.close(); } catch (Throwable ignored) {} }
+            }
+        }, "yuel-media-tcp");
+        t.setDaemon(true); t.start();
+    }
+    private void readMediaTcp(java.net.Socket sk) {
+        try {
+            sk.setSoTimeout(0);
+            java.io.DataInputStream in = new java.io.DataInputStream(
+                    new java.io.BufferedInputStream(sk.getInputStream()));
+            while (mediaRunning) {
+                int len = in.readInt();
+                if (len <= 0 || len > 200000) break;
+                byte[] body = new byte[len]; in.readFully(body);
+                byte tag = body[0];
+                byte[] framed = java.util.Arrays.copyOfRange(body, 1, body.length);
+                byte[] payload = YecCipher.openFrame(YecKeyVault.voipKey(),
+                        "broadcast", "yuel-lan", framed);
+                if (payload == null) { YecCrypto.frameRejected(); continue; }
+                deliverFrame(tag, YecCipher.lastFrameSeq(), payload);
+                bytesIn += len;
+            }
+        } catch (Throwable ignored) {}
+        finally { try { sk.close(); } catch (Throwable ignored) {} }
+    }
+    /** 懒连接到对端 TCP 媒体端口；UDP 不通时这条长连接承载全部音频/画面帧 */
+    private void ensureMediaTcp() {
+        if (mediaTcpOut != null || peerIp.isEmpty() || peerIp.startsWith("bt:")) return;
+        try {
+            java.net.Socket sk = new java.net.Socket();
+            sk.connect(new java.net.InetSocketAddress(peerIp, MEDIA_TCP_PORT), 2000);
+            sk.setTcpNoDelay(true); // 音频帧小包禁 Nagle，降低通话延迟
+            mediaTcpSock = sk;
+            mediaTcpOut = new java.io.DataOutputStream(
+                    new java.io.BufferedOutputStream(sk.getOutputStream()));
+        } catch (Throwable ignored) { mediaTcpFail++; closeMediaTcp(); }
+    }
+    private void closeMediaTcp() {
+        try { if (mediaTcpOut != null) mediaTcpOut.close(); } catch (Throwable ignored) {}
+        try { if (mediaTcpSock != null) mediaTcpSock.close(); } catch (Throwable ignored) {}
+        mediaTcpOut = null; mediaTcpSock = null;
+    }
+    private void tcpWrite(byte tag, byte[] framed) {
+        synchronized (tcpLock) {
+            ensureMediaTcp();
+            final java.io.DataOutputStream o = mediaTcpOut;
+            if (o == null) return;
+            try {
+                o.writeInt(framed.length + 1); o.writeByte(tag); o.write(framed); o.flush();
+                mediaTcpOk++; bytesOut += framed.length + 5;
+            } catch (Throwable ignored) { mediaTcpFail++; closeMediaTcp(); }
+        }
+    }
+
     private void sendDatagram(byte tag, byte[] data, int len) {
         if (!mediaRunning || sock == null || peerIp.isEmpty()) return;
+        byte[] framed = YecCipher.sealFrame(YecKeyVault.voipKey(), frameSeq++,
+                "yuel-lan", "broadcast", java.util.Arrays.copyOf(data, len));
+        if (framed == null) { YecCrypto.frameRejected(); return; }
+        YecCrypto.frameSealed();
         try {
-            byte[] framed = YecCipher.sealFrame(YecKeyVault.voipKey(), frameSeq++,
-                    "yuel-lan", "broadcast", java.util.Arrays.copyOf(data, len));
-            if (framed == null) { YecCrypto.frameRejected(); return; }
-            YecCrypto.frameSealed();
             byte[] b = new byte[framed.length + 1]; b[0] = tag;
             System.arraycopy(framed, 0, b, 1, framed.length);
             DatagramPacket p = new DatagramPacket(b, b.length,
                     InetAddress.getByName(peerIp), MEDIA_PORT);
             sock.send(p); bytesOut += b.length;
         } catch (Throwable ignored) {}
+        // 3.9.0 同一帧再走 TCP 专线：UDP 被拦时对方仍能听到/看到，seq 去重保证不重叠
+        tcpWrite(tag, framed);
     }
     private void startAudio() {
         try {
@@ -567,6 +661,10 @@ public final class YuelCall {
     }
     private synchronized void stopMedia() {
         mediaRunning = false;
+        closeMediaTcp();
+        try { if (mediaTcpServer != null) mediaTcpServer.close(); } catch (Throwable ignored) {}
+        mediaTcpServer = null;
+        frameSeen.clear();
         try { if (sock != null) sock.close(); } catch (Throwable ignored) {}
         sock = null;
         try { if (recorder != null) { recorder.stop(); recorder.release(); } } catch (Throwable ignored) {}
@@ -592,7 +690,8 @@ public final class YuelCall {
                 + ("inviting".equals(state) ? (ringReceived ? " · 对方已响铃" : " · 已重呼 " + inviteRetry + " 次") : "")
                 + " · 信令 " + signalsOut + "/" + signalsIn + " · 回执 " + ringBacks
                 + " · 帧 " + framesOut + "/" + framesIn + " · 媒体 " + bytesOut + "/" + bytesIn + "B"
-                + " · YEC 帧加密 " + YecCrypto.framesSealed() + "/" + YecCrypto.framesOpened();
+                + " · YEC 帧加密 " + YecCrypto.framesSealed() + "/" + YecCrypto.framesOpened()
+                + " · TCP媒体 " + mediaTcpOk + "/" + mediaTcpFail;
     }
     public static String stateLabel(String st) {
         if ("inviting".equals(st)) return "正在呼叫";
@@ -605,7 +704,7 @@ public final class YuelCall {
     }
     /** 供 YEC 自检：端口/类型/状态机常量闭合，不触碰真实媒体设备 */
     public static boolean selfTest() {
-        return MEDIA_PORT == 19879 && RATE == 16000 && AUDIO_BUF == 640
+        return MEDIA_PORT == 19879 && MEDIA_TCP_PORT == 19880 && RATE == 16000 && AUDIO_BUF == 640
                 && K_VOICE.equals("voice") && K_VIDEO.equals("video") && K_SCREEN.equals("screen")
                 && get().status().contains("帧") && get().status().contains("信令")
                 && INVITE_TIMEOUT_MS == 30000L && INVITE_RETRY_MS == 1500L;

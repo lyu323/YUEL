@@ -47,6 +47,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     private android.media.MediaRecorder voiceRecorder;
     private java.io.File voiceFile;
     private long voiceStart = 0;
+    private volatile boolean voiceStopOk = false;
     private final android.os.Handler voiceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
@@ -384,7 +385,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         YuelRepo r = YuelRepo.get(this);
         YuelModels.Conv cv = r.conv(convId);
         String peer = cv == null || cv.peerId == null ? "" : cv.peerId;
-        if (peer.isEmpty() || peer.startsWith("u_")) { toast("当前会话没有可直接呼叫的局域网对端"); return; }
+        if (peer.isEmpty() || peer.startsWith("u_")) {
+            toast("这是本机账本会话，请回到与好友的聊天页再发起通话"); return; }
         String err = com.yuel.app.net.YuelCall.get().invite(this, peer, kind,
                 cv == null || cv.name == null ? "" : cv.name);
         if (!err.isEmpty()) { toast(err); return; }
@@ -468,6 +470,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             voiceRecorder.setAudioEncodingBitRate(64000);
             voiceRecorder.setOutputFile(voiceFile.getAbsolutePath());
             voiceRecorder.prepare(); voiceRecorder.start();
+            voiceStopOk = false;
             voiceStart = System.currentTimeMillis();
             toast("录音中…再点麦克风结束并发送");
             voiceHandler.postDelayed(new Runnable() {
@@ -477,16 +480,28 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     }
     private void stopVoice(boolean send) {
         voiceHandler.removeCallbacksAndMessages(null);
-        try { if (voiceRecorder != null) { voiceRecorder.stop(); voiceRecorder.release(); } }
-        catch (Throwable ignored) {}
+        voiceStopOk = false;
+        if (voiceRecorder != null) {
+            // 3.9.0：MPEG_4/AAC 的 moov atom 只有 stop() 成功才写入；短于约 1 秒时 stop()
+            // 常抛异常。旧代码把 stop/release 放同一个 try，异常时既没释放也没写全文件头，
+            // 于是录出来的 m4a 本机和对方都「播放不了」。这里分开处理并只发有效文件。
+            try { voiceRecorder.stop(); voiceStopOk = true; } catch (Throwable ignored) {}
+            try { voiceRecorder.release(); } catch (Throwable ignored) {}
+        }
         voiceRecorder = null;
-        if (send && voiceFile != null && voiceFile.exists() && voiceFile.length() > 0) {
+        java.io.File f = voiceFile; voiceFile = null;
+        if (send) {
+            if (!voiceStopOk || f == null || !f.exists() || f.length() < 1024L) {
+                // 太短或容器未写完：宁可提示重录，也不把坏文件发出去
+                if (f != null && f.exists() && f.length() > 0) try { f.delete(); } catch (Throwable ignored) {}
+                toast("录音太短或编码未完成，请按住稍长一点再发");
+                return;
+            }
             long sec = Math.max(1L, (System.currentTimeMillis() - voiceStart) / 1000L);
-            boolean ok = YuelRepo.get(this).sendMedia(convId, voiceFile, 2, "语音 " + sec + "秒.m4a");
+            boolean ok = YuelRepo.get(this).sendMedia(convId, f, 2, "语音 " + sec + "秒.m4a");
             toast(ok ? "语音已发送（" + sec + "秒 · 真实文件）" : "语音发送失败");
             render();
         }
-        voiceFile = null;
     }
 
     /** 3.6.0 真实位置：先取缓存，缓存陈旧/为空时主动请求单次定位更新（12 秒超时兜底） */
@@ -632,7 +647,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         final YuelModels.Conv cv = r.conv(convId);
         new androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(cv == null ? "会话" : cv.name)
-            .setItems(new String[]{"会话信息", "清空聊天记录", "删除会话"},
+            .setItems(new String[]{"会话信息", "清空聊天记录", "删除会话",
+                    "清空本机账本记录（仅本会话）"},
                 new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         if (w == 0) {
@@ -654,8 +670,12 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
                             r.db().exec("DELETE FROM messages WHERE conv_id=?", convId);
                             r.db().exec("UPDATE conversations SET badge=0,summary='' WHERE id=?", convId);
                             YuelBus.get().post("message"); render(); toast("已清空");
-                        } else {
+                        } else if (w == 2) {
                             r.deleteConv(convId); finish(); toast("已删除会话");
+                        } else {
+                            // 3.9.0 收付款记录是本机账本会话，历史「本地记录」可一键清理
+                            r.db().exec("DELETE FROM messages WHERE conv_id=? AND local<>0", convId);
+                            YuelBus.get().post("message"); render(); toast("已清空本机账本记录");
                         }
                     }
                 }).show();

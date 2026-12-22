@@ -331,13 +331,21 @@ public final class YuelTransport {
     public int sendMediaFile(File file, String wireName) {
         if (c == null || file == null || !file.exists()) return 0;
         int ok = 0;
-        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers()) {
-            if (p.ip == null || p.ip.startsWith("bt:")) continue;
+        // 3.9.0：先打活跃对端（心跳窗口内、真实 IP），再补历史 IP 去重。
+        // 旧实现直接遍历全量 peers，过期 IP 每个卡 3 秒且可能一个都连不上，
+        // 造成「索引已送达、真实语音/图片文件却永远到不了对端」。
+        java.util.Set<String> ips = new java.util.LinkedHashSet<>();
+        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().activePeers())
+            if (p.ip != null && !p.ip.isEmpty() && !p.ip.startsWith("bt:")) ips.add(p.ip);
+        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers())
+            if (p.ip != null && !p.ip.isEmpty() && !p.ip.startsWith("bt:")) ips.add(p.ip);
+        for (String ip : ips) {
             java.io.FileInputStream in = null;
             Socket sk = null;
             try {
                 in = new java.io.FileInputStream(file);
-                sk = new Socket(); sk.connect(new java.net.InetSocketAddress(p.ip, TCP_PORT), 3000);
+                sk = new Socket(); sk.connect(new java.net.InetSocketAddress(ip, TCP_PORT), 1500);
+                sk.setSoTimeout(5000);
                 DataOutputStream out = new DataOutputStream(sk.getOutputStream());
                 out.writeUTF(wireName); out.writeLong(file.length());
                 byte[] b = new byte[8192]; int n;
@@ -356,7 +364,7 @@ public final class YuelTransport {
     public int mediaSent() { return mediaSent; }
 
     public String status() {
-        return "YuelTransport/3.8.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/3.9.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()

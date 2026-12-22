@@ -24,8 +24,8 @@ import java.net.URL;
  *  版本清单走仓库 version.json（GitHub 主源 + Gitee 备源），APK 走系统 DownloadManager 真实下载，
  *  不依赖任何第三方更新 SDK，也不改动发布签名。 */
 public final class YuelUpdate {
-    public static final int LOCAL_CODE = 21;
-    public static final String LOCAL_NAME = "3.8.0";
+    public static final int LOCAL_CODE = 22;
+    public static final String LOCAL_NAME = "3.9.0";
     private static final String CHECK_MAIN =
             "https://raw.githubusercontent.com/lyu323/YUEL/main/version.json";
     private static final String CHECK_MIRROR =
