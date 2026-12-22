@@ -272,8 +272,10 @@ public final class YuelCall {
     }
     public void setKind(String k) { kind = k; }
     /** 前后摄像头真实切换：重新以另一 facing 打开并续上预览回调 */
-    public void switchCamera() {
-        if (camera == null || camHandler == null) return;
+    public synchronized void switchCamera() {
+        if (!K_VIDEO.equals(kind) || cameraStarting || camHandler == null) return;
+        // 3.14.0 切镜头期间置单次在途，避免 guardCamera 同秒重入造成双 Camera.open
+        cameraStarting = true;
         cameraFacing = cameraFacing == android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK
                 ? android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT
                 : android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK;
@@ -573,7 +575,8 @@ public final class YuelCall {
         boolean img = tag == 1 || isImage(payload);
         int off = isImage(payload) ? IMG_MAGIC.length : 0;
         if (img) {
-            final Bitmap bm = BitmapFactory.decodeByteArray(payload, off, payload.length - off);
+            // 3.14.0 屏幕共享大画面先读尺寸再降采样，杜绝 1080p JPEG 逐帧解码 OOM
+            final Bitmap bm = com.yuel.app.core.yec.YecStabilityGuard.guardFrame(payload, off, 1280);
             if (bm == null) { decodeFail++; return; }
             framesVideoIn++;
             main.post(new Runnable() {
@@ -926,7 +929,24 @@ public final class YuelCall {
         x += " · 摄像头 " + cameraDiag;
         if (K_SCREEN.equals(kind)) x += " · " + screenStatus();
         if (uiErrors > 0) x += " · " + callUiStatus();
+        // 3.14.0 未接通不显示质量标签（否则邀请阶段误报「较差」）
+        if (active) x += " · " + qualityLabel();
         return x;
+    }
+    /** 3.14.0 真实通话质量：以 TCP 媒体失败率、解码失败、超限丢弃、音频帧速率为依据，
+     *  不再写死「通话质量良好」；返回 0=良好 1=一般 2=较差 */
+    public int mediaQuality() {
+        if (!active || !mediaRunning) return 2;
+        long total = mediaTcpOk + mediaTcpFail;
+        double failRate = total == 0 ? 0 : mediaTcpFail / (double) total;
+        long errs = decodeFail + frameDrop;
+        if (failRate > 0.25 || errs > 60 || framesAudioIn == 0 && elapsedMs() > 6000L) return 2;
+        if (failRate > 0.05 || errs > 12 || framesIn == 0 && elapsedMs() > 4000L) return 1;
+        return 0;
+    }
+    public String qualityLabel() {
+        int q = mediaQuality();
+        return q == 0 ? "通话质量良好" : q == 1 ? "通话质量一般" : "通话质量较差 · 检查同一 WiFi";
     }
     public String status() {
         return stateLabel(state) + (active ? " · " + (elapsedMs() / 1000) + "s" : "")
@@ -939,7 +959,7 @@ public final class YuelCall {
                 + " · 解码失败 " + decodeFail + " · 超限丢弃 " + frameDrop
                 + " · 摄像头 " + cameraDiag + "(" + cameraStarts + "/" + cameraErrors + ")"
                 + (K_SCREEN.equals(kind) ? " · " + screenStatus() : "")
-                + " · " + callUiStatus();
+                + " · " + callUiStatus() + " · 质量 " + mediaQuality();
     }
     public static String stateLabel(String st) {
         if ("inviting".equals(st)) return "正在呼叫";

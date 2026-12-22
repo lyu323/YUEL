@@ -48,7 +48,20 @@ public final class UiKit {
         GradientDrawable d = new GradientDrawable(); d.setColor(color);
         d.setCornerRadius(dpR(r)); return d;
     }
-    private static float dpR(int r) { return r * 3f; }
+    /** 3.14.0 圆角此前写死 r*3 像素：在 2x 屏上等于 24dp、3x 屏才等于 16dp，
+     *  卡片/按钮/chip 在不同密度设备上大小不一致；改为按真实 density 计算。 */
+    private static float dpR(int r) {
+        return r * android.content.res.Resources.getSystem().getDisplayMetrics().density;
+    }
+    /** 3.14.0 语义胶囊：用于状态/质量/诊断等短标签，圆角与描边统一 */
+    public static TextView pill(Context c, String s, int fg, int bg) {
+        TextView t = text(c, s, 12, fg, true);
+        GradientDrawable d = round(bg, 999);
+        d.setStroke(Math.max(1, dp(c, 1)), line());
+        t.setBackground(d); t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
+        return t;
+    }
 
     public static TextView text(Context c, String s, int sp, int color, boolean bold) {
         TextView t = new TextView(c);
@@ -162,9 +175,17 @@ public final class UiKit {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(c, 52)); row.setPadding(0, dp(c, 8), 0, dp(c, 8));
-        ImageView ic = new ImageView(c); ic.setImageResource(iconRes);
-        int s = dp(c, iconSize); ic.setLayoutParams(new LinearLayout.LayoutParams(s, s));
-        ic.setScaleType(ImageView.ScaleType.FIT_CENTER); row.addView(ic);
+        int s = dp(c, iconSize);
+        if (iconRes != 0) {
+            ImageView ic = new ImageView(c); ic.setImageResource(iconRes);
+            ic.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+            ic.setScaleType(ImageView.ScaleType.FIT_CENTER); row.addView(ic);
+        } else {
+            // 3.14.0 无裁剪图标时不再 setImageResource(0)，改用语义色圆角字母块
+            TextView ic = text(c, title.isEmpty() ? "Y" : title.substring(0, 1), 14, brand(), true);
+            ic.setGravity(Gravity.CENTER); ic.setBackground(round(brandSoft(), 10));
+            ic.setLayoutParams(new LinearLayout.LayoutParams(s, s)); row.addView(ic);
+        }
         TextView t = text(c, title, 15, text(), false);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
         tp.leftMargin = dp(c, 14); t.setLayoutParams(tp); row.addView(t);

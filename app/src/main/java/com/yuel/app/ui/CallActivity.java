@@ -39,8 +39,9 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     private LinearLayout controls, voicePanel, root;
     private FrameLayout host;
     private TextView qualityPill, addCallBtn, permLabel, voiceName, voiceTimer, voiceAvatar;
+    private LinearLayout metaRow;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private boolean speaker = false, outgoing = false, detailOpen = false;
+    private boolean speaker = false, outgoing = false;
     /** 3.12.0 图5 微信式：大框默认对面画面，点小窗后大小画面互换 */
     private boolean swapped = false;
     private String designMode = "video";
@@ -108,11 +109,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         LinearLayout.LayoutParams vtp = new LinearLayout.LayoutParams(-1, -2);
         vtp.topMargin = UiKit.dp(this, 8); voiceTimer.setLayoutParams(vtp);
         voicePanel.addView(voiceTimer);
-        qualityPill = UiKit.text(this, "●  通话质量良好", 13, 0xFF4A4A4A, false);
-        qualityPill.setGravity(Gravity.CENTER);
-        GradientDrawable qb = new GradientDrawable(); qb.setColor(0xFFEAEAEA);
-        qb.setCornerRadius(UiKit.dp(this, 20)); qualityPill.setBackground(qb);
-        qualityPill.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 8), UiKit.dp(this, 16), UiKit.dp(this, 8));
+        // 3.14.0 通话质量改为真实链路指标，每秒随 tick 刷新，不再写死「良好」
+        qualityPill = UiKit.pill(this, "●  检测中…", 0xFF4A4A4A, 0xFFEAEAEA);
         LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(-2, -2);
         qp.topMargin = UiKit.dp(this, 18); qualityPill.setLayoutParams(qp);
         voicePanel.addView(qualityPill);
@@ -176,26 +174,27 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         applyMediaMode(kind);
 
         status = UiKit.text(this, "", 12, 0xFF9FB4D8, false);
-        status.setGravity(Gravity.CENTER); root.addView(status);
+        status.setGravity(Gravity.CENTER);
+        status.setMaxLines(2);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        root.addView(status);
+        // 3.14.0 两行小字合并成一行胶囊，减少通话页文字堆叠
+        metaRow = new LinearLayout(this);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams mrp = new LinearLayout.LayoutParams(-1, -2);
+        mrp.topMargin = UiKit.dp(this, 6); metaRow.setLayoutParams(mrp);
         // 3.3.0：诊断长串不再直接铺在通话页，点「链路详情」才展开
-        detail = UiKit.text(this, "链路详情 ›", 11, 0xFF7F96BE, false);
-        detail.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
-        dlp.topMargin = UiKit.dp(this, 4); detail.setLayoutParams(dlp);
+        detail = UiKit.pill(this, "链路详情 ›", 0xFF2D7DFF, 0xFFFFFFFF);
         detail.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                detailOpen = !detailOpen;
-                detail.setText(detailOpen ? YuelCall.get().status() + "\n"
-                        + YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹" : "链路详情 ›");
-                detail.setGravity(detailOpen ? Gravity.START : Gravity.CENTER);
-            }
+            @Override public void onClick(View v) { showDiagnostics(); }
         });
-        root.addView(detail);
+        metaRow.addView(detail);
         // 3.8.0 来电权限自检：把 Android 13/14 的通知与全屏来电限制显式呈现并可直达系统设置
-        permLabel = UiKit.text(this, "来电权限自检 ›", 11, 0xFF7F96BE, false);
+        permLabel = UiKit.pill(this, "来电权限自检 ›", 0xFF2D7DFF, 0xFFFFFFFF);
         TextView perm = permLabel;
-        perm.setGravity(Gravity.CENTER);
-        perm.setPadding(0, UiKit.dp(this, 4), 0, 0);
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
+        pp.leftMargin = UiKit.dp(this, 8); perm.setLayoutParams(pp);
         perm.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String r = com.yuel.app.net.YuelCallPermissions.report(CallActivity.this);
@@ -211,7 +210,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
                     }).setNegativeButton("关闭", null).show();
             }
         });
-        root.addView(perm);
+        metaRow.addView(perm);
+        root.addView(metaRow);
 
         controls = new LinearLayout(this); controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
@@ -225,9 +225,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(-1, UiKit.dp(this, 54));
         abp.topMargin = UiKit.dp(this, 20); addCallBtn.setLayoutParams(abp);
         addCallBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                toast("当前为双人直连通话，添加通话需多方通话能力");
-            }
+            @Override public void onClick(View v) { addCall(); }
         });
         root.addView(addCallBtn);
         setContentView(root);
@@ -241,6 +239,74 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
                 @Override public void run() { requestScreen(); }
             }, 700);
     }
+    /** 3.14.0 完整诊断不再内联撑爆胶囊行，改为可复制的弹层 */
+    private void showDiagnostics() {
+        final String s = YuelCall.get().status() + "\n\n" + YuelRepo.get(this).status();
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("链路诊断 · " + YuelCall.get().qualityLabel())
+            .setMessage(s)
+            .setPositiveButton("复制", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    try {
+                        ((android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
+                            .setText(s);
+                        toast("诊断已复制");
+                    } catch (Throwable ignored) {}
+                }
+            }).setNegativeButton("关闭", null).show();
+    }
+    /** 3.14.0 「添加通话」真实可用：双人直连不支持多方，列出在线对端，选择后结束当前并真实呼叫 */
+    private void addCall() {
+        final java.util.List<com.yuel.app.data.YuelModels.Peer> ps = new java.util.ArrayList<>();
+        try {
+            for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(this).activePeers())
+                if (p.id != null && !p.id.isEmpty() && !p.id.equals(YuelCall.get().peerId())
+                        && p.ip != null && !p.ip.startsWith("bt:")) ps.add(p);
+        } catch (Throwable ignored) {}
+        if (ps.isEmpty()) {
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("添加通话")
+                .setMessage("当前为双人直连通话，暂未发现其他同一 WiFi 下在线的对端。\n"
+                        + "让第三台设备打开 YUEL 并完成局域网发现后，可在此选择呼叫。")
+                .setPositiveButton("知道了", null).show();
+            return;
+        }
+        String[] names = new String[ps.size()];
+        for (int i = 0; i < ps.size(); i++)
+            names[i] = ps.get(i).name + " · " + ps.get(i).ip;
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("添加通话 · 选择在线对端")
+            .setMessage("双人直连不支持多方会议，选择后将结束当前通话并呼叫对方。")
+            .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    final com.yuel.app.data.YuelModels.Peer p = ps.get(w);
+                    YuelCall.get().hangup();
+                    String err = YuelCall.get().invite(CallActivity.this, p.id,
+                            YuelCall.get().kind(), p.name);
+                    if (!err.isEmpty()) { toast(err); return; }
+                    Intent i = new Intent(CallActivity.this, CallActivity.class);
+                    i.putExtra("mode", "outgoing"); i.putExtra("kind", YuelCall.get().kind());
+                    i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(i);
+                    finish();
+                }
+            }).setNegativeButton("取消", null).show();
+    }
+    /** 3.14.0 通话质量胶囊按真实链路指标刷新，颜色随等级变化 */
+    private void refreshQuality() {
+        if (qualityPill == null) return;
+        int q = YuelCall.get().mediaQuality();
+        int fg = q == 0 ? 0xFF1F7A3C : q == 1 ? 0xFFB26A00 : 0xFFC0392B;
+        int bg = q == 0 ? 0xFFE7F6EC : q == 1 ? 0xFFFFF2DC : 0xFFFFE9E6;
+        String label = "●  " + YuelCall.get().qualityLabel();
+        qualityPill.setText(label);
+        qualityPill.setTextColor(fg);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(bg); d.setCornerRadius(UiKit.dp(this, 999));
+        d.setStroke(Math.max(1, UiKit.dp(this, 1)), UiKit.line());
+        qualityPill.setBackground(d);
+    }
+
     /** 3.12.0 图4/图5 两套设计：语音浅色卡片、视频深色全屏画面 + 白色圆角控制板 */
     private void applyDesign(String k) {
         try {
@@ -254,8 +320,9 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         if (peerLabel != null) peerLabel.setTextColor(voice ? 0xFF8A8A8A : 0xFFB9C9E8);
         if (timer != null) timer.setTextColor(voice ? 0xFF9A9A9A : 0xFF9FB4D8);
         if (status != null) status.setTextColor(voice ? 0xFF9A9A9A : 0xFF9FB4D8);
-        if (detail != null) detail.setTextColor(voice ? 0xFF9A9A9A : 0xFF7F96BE);
-        if (permLabel != null) permLabel.setTextColor(voice ? 0xFF9A9A9A : 0xFF7F96BE);
+        // 3.14.0 两个诊断胶囊是白底，文字色固定为品牌蓝，不随深色主题变淡
+        if (detail != null) detail.setTextColor(0xFF2D7DFF);
+        if (permLabel != null) permLabel.setTextColor(0xFF2D7DFF);
         if (voicePanel != null) voicePanel.setVisibility(voice ? View.VISIBLE : View.GONE);
         if (host != null) host.setVisibility(voice ? View.GONE : View.VISIBLE);
         if (addCallBtn != null) addCallBtn.setVisibility(voice ? View.VISIBLE : View.GONE);
@@ -546,8 +613,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             // 3.12.0 采集就绪守护：授权/接听/切模式后摄像头或屏幕采集若没起来，持续重试并显示真实原因
             ensureLocalCamera();
             if (waiting != null && waiting.getVisibility() == View.VISIBLE) refreshWaiting();
-            if (detailOpen) detail.setText(YuelCall.get().status() + "\n"
-                    + YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹");
+            refreshQuality();
             if ("noanswer".equals(call.state())) finish();
             }
         });

@@ -1,7 +1,7 @@
 {
-  "versionCode": 27,
-  "versionName": "3.13.0",
+  "versionCode": 28,
+  "versionName": "3.14.0",
   "apk": "https://raw.githubusercontent.com/lyu323/YUEL/main/YUEL.apk",
   "time": "2026-12-22",
-  "changelog": "3.13.0 修复共享屏幕已授权仍无画面（Android 14 registerCallback）与通话两端角色错位、摄像头帧乱入；共享改单向角色，通话页状态短摘要+诊断折叠，语音 2x2 网格、视频按钮自适应不裁切。"
+  "changelog": "3.14.0 通话质量改为真实链路指标、添加通话真实可用、功能路由统一与未知入口修复；圆角随密度、空图标兜底、切镜头竞态与远端帧解码护栏；诊断弹层与胶囊行 UI 优化。"
 }

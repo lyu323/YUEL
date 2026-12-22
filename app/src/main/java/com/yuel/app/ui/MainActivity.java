@@ -334,7 +334,9 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             if (i < names.length - 1) g.addView(UiKit.divider(this));
         }
     }
-    private void onFeatureEntry(String n) {
+    /** 3.14.0 抽屉与动态页共用一张路由表：不再出现「点某功能却跳到链路诊断」 */
+    private void onFeatureEntry(String n) { routeEntry(n); }
+    private void routeEntry(String n) {
         switch (n) {
             case "扫一扫": startActivity(new Intent(this, ScanActivity.class)); break;
             case "搜索": FeatureActivity.open(this, "search"); break;
@@ -343,15 +345,26 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             case "卡包": FeatureActivity.open(this, "cards"); break;
             case "表情": FeatureActivity.open(this, "emoji"); break;
             case "钱包": startActivity(new Intent(this, WalletActivity.class)); break;
+            case "文件": startActivity(new Intent(this, FilesActivity.class)); break;
+            case "会员中心": FeatureActivity.open(this, "member"); break;
+            case "个性装扮": FeatureActivity.open(this, "dress"); break;
             case "账号安全中心": startActivity(new Intent(this, SecurityActivity.class)); break;
             case "设置": startActivity(new Intent(this, SettingsActivity.class)); break;
             case "创建群聊": case "创建频道": case "加好友/群": case "传文件": case "收付款":
                 plusMenu(findViewById(R.id.btn_plus)); break;
-            case "文件": startActivity(new Intent(this, FilesActivity.class)); break;
-            case "会员中心": FeatureActivity.open(this, "member"); break;
-            case "个性装扮": FeatureActivity.open(this, "dress"); break;
-            default: FeatureActivity.open(this, "diagnostics"); break;
+            default: unknownEntry(n); break;
         }
+    }
+    private void unknownEntry(String n) {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("入口未配置")
+            .setMessage("「" + n + "」没有对应页面。\n可在「链路诊断」中检查功能路由表，"
+                    + "或返回主界面从其他入口进入。")
+            .setPositiveButton("去链路诊断", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    FeatureActivity.open(MainActivity.this, "diagnostics");
+                }
+            }).setNegativeButton("关闭", null).show();
     }
     private void publishMoment() {
         final EditText e = new EditText(this);
@@ -524,23 +537,7 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         finally { c.close(); }
         return s;
     }
-    private void onDrawerItem(String n) {
-        switch (n) {
-            case "钱包": startActivity(new Intent(this, WalletActivity.class)); break;
-            case "文件": startActivity(new Intent(this, FilesActivity.class)); break;
-            case "相册": FeatureActivity.open(this, "album"); break;
-            case "收藏": FeatureActivity.open(this, "favorites"); break;
-            case "会员中心": FeatureActivity.open(this, "member"); break;
-            case "个性装扮": FeatureActivity.open(this, "dress"); break;
-            case "账号安全中心": startActivity(new Intent(this, SecurityActivity.class)); break;
-            case "设置": startActivity(new Intent(this, SettingsActivity.class)); break;
-            case "扫一扫": startActivity(new Intent(this, ScanActivity.class)); break;
-            case "搜索": FeatureActivity.open(this, "search"); break;
-            case "表情": FeatureActivity.open(this, "emoji"); break;
-            case "卡包": FeatureActivity.open(this, "cards"); break;
-            default: FeatureActivity.open(this, "diagnostics"); break;
-        }
-    }
+    private void onDrawerItem(String n) { routeEntry(n); }
     private void toast(String s) { try { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {} }
 
     @Override public void onBackPressed() {

@@ -148,8 +148,19 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             case "diagnostics": diagnostics(); break;
             case "scans": scans(); break;
             case "settings": startActivity(new Intent(this, SettingsActivity.class)); finish(); break;
-            default: box.addView(UiKit.text(this, "未知功能", 14, UiKit.sub(), false));
+            default: unknownFeature(); break;
         }
+    }
+
+    /** 3.14.0 未知功能不再显示一行死文本，给出真实说明与可用入口 */
+    private void unknownFeature() {
+        box.addView(UiKit.text(this, "「" + title() + "」暂无对应页面", 15, UiKit.text(), true));
+        box.addView(UiKit.text(this, "功能标识：" + feature
+                + "\n当前版本未注册该页面，可从下方入口继续。", 13, UiKit.sub(), false));
+        TextView b = btn("打开链路诊断", UiKit.brand(), new View.OnClickListener() {
+            @Override public void onClick(View v) { open(FeatureActivity.this, "diagnostics"); finish(); }
+        });
+        box.addView(b);
     }
 
     private void card(Consumer<LinearLayout> f) {

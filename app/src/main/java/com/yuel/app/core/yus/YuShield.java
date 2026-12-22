@@ -174,6 +174,16 @@ public final class YuShield {
                 + "相机回调只在 K_VIDEO 出帧；guardScreen 对观看方不采集、对共享方启动失败也能重建\n"
                 + "通话页：状态行短摘要、完整诊断折叠进链路详情，副标题接通后同步；\n"
                 + "语音页 2×2 灰圆网格，视频按钮按屏宽/列数自适应，挂断不再被白色控制板裁掉", safe);
+        r.add("真实质量与 UI 一致性守护", "3.14.0 语音页「通话质量良好」原为写死文本，无任何刷新逻辑；\n"
+                + "现由 YuelCall.mediaQuality() 按 TCP 媒体失败率、解码失败、超限丢弃、音频帧速率判级，\n"
+                + "qualityLabel 与颜色随 tick 真实刷新（良好/一般/较差）\n"
+                + "「添加通话」原只弹 toast，现列出同步 WiFi 在线对端，选择后结束当前并真实 invite；\n"
+                + "无对端时给出真实空态说明（双人直连不支持多方会议如实告知）\n"
+                + "主界面抽屉与动态页合并为单一 routeEntry 表，未知入口不再误跳链路诊断；\n"
+                + "FeatureActivity 未知功能页给真实说明与可用入口，不再是一行死文本\n"
+                + "switchCamera 加单次在途避免 guardCamera 双开摄像头；远端画面帧按 1280px 降采样\n"
+                + "UiKit.dpR 改真实 density（原 r*3 像素在 2x/3x 屏圆角不一致）；\n"
+                + "空图标不再 setImageResource(0)，改语义色字母块；诊断改可复制弹层，胶囊行不再被撑爆", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -181,7 +191,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 30
+        return SIGNATURE.contains("1.0.0") && r.size() >= 31
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

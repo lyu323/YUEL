@@ -84,6 +84,24 @@ public final class YecStabilityGuard {
             return null;
         }
     }
+    /** 3.14.0 通话远端画面帧：按 1280px 上限降采样解码 + 全异常兜底 */
+    public static Bitmap guardFrame(byte[] data, int off, int maxPx) {
+        if (data == null || off < 0 || off >= data.length) return null;
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, off, data.length - off, o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int sample = 1, side = Math.max(o.outWidth, o.outHeight);
+            while (side / sample > maxPx) sample *= 2;
+            BitmapFactory.Options d = new BitmapFactory.Options();
+            d.inSampleSize = sample; d.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeByteArray(data, off, data.length - off, d);
+        } catch (Throwable t) {
+            I.bitmapsClipped++;
+            return null;
+        }
+    }
     public static long bitmapsClipped() { return I.bitmapsClipped; }
 
     /** UI 渲染兜底：单个页面的重绘异常不允许冒泡成 App 崩溃（X100 类闪退高发点） */
@@ -104,7 +122,7 @@ public final class YecStabilityGuard {
         String s = limitText(new String(new char[900]).replace('\0', 'x'));
         return SIGNATURE.startsWith("yec-stability-v3") && MAX_TEXT == 600 && s.length() < 700
                 && I.installed && uiRuns() >= 0 && uiFallback() >= 0 && bitmapsClipped() >= 0
-                && YecMetrics.selfTest();
+                && YecMetrics.selfTest() && guardFrame(new byte[]{1}, 0, 100) == null;
     }
     public static String status() {
         return SIGNATURE + " · 文本上限 " + MAX_TEXT + " 字 · 诊断 ≥" + MAX_DIAG_MS
