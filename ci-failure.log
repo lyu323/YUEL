@@ -24,10 +24,11 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:generateReleaseResources
 > Task :app:createReleaseCompatibleScreenManifests
 > Task :app:extractDeepLinksRelease
-> Task :app:processReleaseMainManifest
 > Task :app:mergeReleaseResources
+> Task :app:processReleaseMainManifest
 > Task :app:processReleaseManifest
 > Task :app:desugarReleaseFileDependencies
+> Task :app:processReleaseManifestForPackage
 > Task :app:mergeReleaseArtProfile
 > Task :app:mergeReleaseShaders
 > Task :app:compileReleaseShaders NO-SOURCE
@@ -35,7 +36,6 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:mergeReleaseAssets
 > Task :app:compressReleaseAssets
 > Task :app:processReleaseJavaRes NO-SOURCE
-> Task :app:processReleaseManifestForPackage
 > Task :app:collectReleaseDependencies
 > Task :app:sdkReleaseDependencyData
 > Task :app:validateSigningRelease
@@ -43,63 +43,19 @@ Installing Android SDK Build-Tools 33.0.1 in /usr/local/lib/android/sdk/build-to
 > Task :app:writeReleaseSigningConfigVersions
 > Task :app:mergeReleaseJavaResource
 > Task :app:processReleaseResources
-
-> Task :app:compileReleaseJavaWithJavac
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:554: error: method onDestroy() is already defined in class ChatActivity
-    @Override protected void onDestroy() {
-                             ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:412: error: cannot find symbol
-            java.io.File dir = mediaDir();
-                               ^
-  symbol:   method mediaDir()
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:451: error: cannot find symbol
-            voiceFile = new java.io.File(mediaDir(), "voice_" + System.currentTimeMillis() + ".m4a");
-                                         ^
-  symbol:   method mediaDir()
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:564: error: cannot find symbol
-            String name = displayName(u, prefix + System.currentTimeMillis() + ext);
-                          ^
-  symbol:   method displayName(Uri,String)
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:565: error: cannot find symbol
-            java.io.File out = new java.io.File(mediaDir(),
-                                                ^
-  symbol:   method mediaDir()
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:593: error: cannot find symbol
-            String name = displayName(u, "img_" + System.currentTimeMillis() + ".jpg");
-                          ^
-  symbol:   method displayName(Uri,String)
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:594: error: cannot find symbol
-            java.io.File out = new java.io.File(mediaDir(),
-                                                ^
-  symbol:   method mediaDir()
-  location: class ChatActivity
-
 > Task :app:mergeExtDexRelease
 
-> Task :app:compileReleaseJavaWithJavac FAILED
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-            ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                       ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                                  ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                                               ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                                                            ^
+> Task :app:compileReleaseJavaWithJavac
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:153: error: cannot find symbol
+        state.setTextColor(found ? 0xFF07C160 : UiKit.sub());
+                           ^
+  symbol:   variable found
+  location: class ChatActivity
 Note: Some input files use or override a deprecated API.
 Note: Recompile with -Xlint:deprecation for details.
-12 errors
+1 error
+
+> Task :app:compileReleaseJavaWithJavac FAILED
 
 FAILURE: Build failed with an exception.
 
@@ -295,7 +251,7 @@ Caused by: org.gradle.api.internal.tasks.compile.CompilationFailedException: Com
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
 
 
-BUILD FAILED in 25s
+BUILD FAILED in 24s
 26 actionable tasks: 26 executed
 == 依赖下载抖动，20s 后重试 ==
 To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
@@ -322,58 +278,17 @@ Warning: SDK processing. This version only understands SDK XML versions up to 3 
 > Task :app:processReleaseManifestForPackage UP-TO-DATE
 > Task :app:processReleaseResources UP-TO-DATE
 
-> Task :app:compileReleaseJavaWithJavac FAILED
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:554: error: method onDestroy() is already defined in class ChatActivity
-    @Override protected void onDestroy() {
-                             ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:412: error: cannot find symbol
-            java.io.File dir = mediaDir();
-                               ^
-  symbol:   method mediaDir()
+> Task :app:compileReleaseJavaWithJavac
+/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:153: error: cannot find symbol
+        state.setTextColor(found ? 0xFF07C160 : UiKit.sub());
+                           ^
+  symbol:   variable found
   location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:451: error: cannot find symbol
-            voiceFile = new java.io.File(mediaDir(), "voice_" + System.currentTimeMillis() + ".m4a");
-                                         ^
-  symbol:   method mediaDir()
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:564: error: cannot find symbol
-            String name = displayName(u, prefix + System.currentTimeMillis() + ext);
-                          ^
-  symbol:   method displayName(Uri,String)
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:565: error: cannot find symbol
-            java.io.File out = new java.io.File(mediaDir(),
-                                                ^
-  symbol:   method mediaDir()
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:593: error: cannot find symbol
-            String name = displayName(u, "img_" + System.currentTimeMillis() + ".jpg");
-                          ^
-  symbol:   method displayName(Uri,String)
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/ChatActivity.java:594: error: cannot find symbol
-            java.io.File out = new java.io.File(mediaDir(),
-                                                ^
-  symbol:   method mediaDir()
-  location: class ChatActivity
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-            ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                       ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                                  ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                                               ^
-/home/runner/work/YUEL/YUEL/app/src/main/java/com/yuel/app/ui/MainActivity.java:541: error: duplicate case label
-            case "文件": case "相册": case "会员中心": case "个性装扮": case "账号安全中心":
-                                                            ^
 Note: Some input files use or override a deprecated API.
 Note: Recompile with -Xlint:deprecation for details.
-12 errors
+1 error
+
+> Task :app:compileReleaseJavaWithJavac FAILED
 
 FAILURE: Build failed with an exception.
 
@@ -569,6 +484,6 @@ Caused by: org.gradle.api.internal.tasks.compile.CompilationFailedException: Com
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
 
 
-BUILD FAILED in 8s
+BUILD FAILED in 10s
 14 actionable tasks: 1 executed, 13 up-to-date
 ===== selfcheck.log =====
