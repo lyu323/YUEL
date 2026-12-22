@@ -278,7 +278,7 @@ public final class YuelDb extends SQLiteOpenHelper {
         if (id == null) return false;
         if (body != null && body.endsWith("|" + path)) return false;
         // 去掉旧的第 4 段（路径），统一重新拼接
-        String[] seg = body.split("\|", 4);
+        String[] seg = body.split("\\|", 4);
         String base = "YUELF|" + key + "|" + (seg.length > 2 ? seg[2] : "媒体文件");
         exec("UPDATE messages SET body=? WHERE id=?", base + "|" + path, id);
         return true;
