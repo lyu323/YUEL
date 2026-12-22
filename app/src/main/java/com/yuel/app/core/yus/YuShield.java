@@ -94,6 +94,12 @@ public final class YuShield {
                 + "\n消息 AES-256-GCM(msg) · 媒体帧 AES-256-GCM(voip) · 控制包 HMAC-SHA256"
                 + "\n安装纪元隔离防重放窗口；resync 重封装让旧密文死锁可自愈"
                 + "\n充值入口回到钱包主页 · 抽屉直达账号安全中心 · 未送达消息可点按重试", safe);
+        r.add("应用更新守护", "YUEL " + com.yuel.app.core.update.YuelUpdate.LOCAL_NAME
+                + " (" + com.yuel.app.core.update.YuelUpdate.LOCAL_CODE + ") · 关于界面直达\n"
+                + "检测更新：仓库 version.json，GitHub 主源 / Gitee 备源自动切换\n"
+                + "下载更新：系统 DownloadManager 真实下载 + 通知栏进度 + 完成后调起安装\n"
+                + "固定发布签名不变，可直接覆盖升级；安装未知应用需用户在系统弹窗授权\n"
+                + "3.2.0 修复 onCreate 漏建 messages.last_attempt 导致的自检/报告/补发链路异常", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -101,7 +107,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 17
+        return SIGNATURE.contains("1.0.0") && r.size() >= 18
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

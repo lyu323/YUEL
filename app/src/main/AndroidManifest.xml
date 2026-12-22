@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
@@ -80,6 +81,7 @@
         <activity android:name="com.yuel.app.ui.ChatActivity" android:exported="false"/>
         <activity android:name="com.yuel.app.ui.ChannelActivity" android:exported="false"/>
         <activity android:name="com.yuel.app.ui.SecurityActivity" android:exported="false"/>
+        <activity android:name="com.yuel.app.ui.AboutActivity" android:exported="false"/>
         <activity android:name="com.yuel.app.ui.SettingsActivity" android:exported="false"/>
         <activity android:name="com.yuel.app.ui.QrActivity" android:exported="false"/>
         <activity android:name="com.yuel.app.ui.ScanActivity" android:exported="false"/>

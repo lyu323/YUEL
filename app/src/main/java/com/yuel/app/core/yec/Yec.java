@@ -126,6 +126,7 @@ public final class Yec {
         YecCrypto.resyncPeer("msg", "yuel-epoch-kat-a", "epA");
         n = check(fail, n, "加密覆盖状态契约", YecCrypto.coverage().contains("媒体帧")
                 && com.yuel.app.data.YuelRepo.get(c).status().contains("加密覆盖"));
+        n = check(fail, n, "数据库 schema 契约", com.yuel.app.data.YuelDb.get(c).schemaSelfTest());
         return new Result(n - fail.size(), n, fail);
     }
 

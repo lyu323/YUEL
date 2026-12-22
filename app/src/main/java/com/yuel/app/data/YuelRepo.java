@@ -224,7 +224,8 @@ public final class YuelRepo {
         String tid = "t_" + YuelDb.newId();
         String tag = gift ? "红包 · " : "转账 · ";
         long now = System.currentTimeMillis();
-        pay(tag + (n.isEmpty() ? "未备注" : n), amount, n + "｜tid=" + tid + "｜待领取");
+        if (!pay(tag + (n.isEmpty() ? "未备注" : n), amount, n + "｜tid=" + tid + "｜待领取"))
+            return false;
         insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
                 (gift ? "发红包" : "转账") + " ¥" + amount + "（等待对方领取）", 0);
         try {
@@ -730,6 +731,8 @@ public final class YuelRepo {
     }
     public boolean pay(String title, double amount, String note) {
         if (amount <= 0) return false;
+        // 3.1.1：本地账本不允许透支；余额不足时引导先充值，避免出现 -6.00 这类负资产
+        if (balance() + 1e-6 < amount) return false;
         ContentValues v = new ContentValues();
         v.put("id", "w_" + YuelDb.newId()); v.put("title", title);
         v.put("amount", -Math.abs(amount)); v.put("ts", System.currentTimeMillis()); v.put("note", note);

@@ -1,0 +1,7 @@
+{
+  "versionCode": 15,
+  "versionName": "3.2.0",
+  "apk": "https://raw.githubusercontent.com/lyu323/YUEL/main/YUEL.apk",
+  "time": "2026-12-22",
+  "changelog": "3.2.0 新增关于界面与应用内检测更新/下载安装；修复新装数据库缺列导致的 YEC 自检与 YU盾 报告异常；修复充值弹窗无金额输入框、点确认提示请输入有效金额；本地账本不允许透支，余额不足引导先充值。"
+}

@@ -791,7 +791,8 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         String exp = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
                 .format(new Date(System.currentTimeMillis() + 365L * 24 * 3600 * 1000));
         r.setSetting("member_expire", exp);
-        r.pay("会员续费 · SVIP8", 18.0, "本地账本记账，不产生真实资金");
+        toast(r.pay("会员续费 · SVIP8", 18.0, "本地账本记账，不产生真实资金")
+                ? "续费成功（本地账本）" : "余额不足，请先到钱包充值");
         YuelBus.get().post("member"); YuelBus.get().post("wallet");
         toast("已续期至 " + exp + "，¥18 记入本地账本"); render();
     }
@@ -932,7 +933,8 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
                 .setMessage(String.format(Locale.CHINA, "¥%.2f 将从本地钱包账本支出，仅本地记账，不产生真实资金往来。", price))
                 .setPositiveButton("购买并应用", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface x, int w) {
-                        if (!r.pay("装扮 · " + name, price, "个性装扮商城（本地账本）")) { toast("购买失败"); return; }
+                        if (!r.pay("装扮 · " + name, price, "个性装扮商城（本地账本）")) {
+                            toast("余额不足，请先到钱包充值"); return; }
                         dressAddOwned(r, id); dressApply(r, id, name);
                     }
                 }).setNegativeButton("取消", null).show();

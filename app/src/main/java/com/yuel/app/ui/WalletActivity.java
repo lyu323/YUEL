@@ -283,21 +283,37 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
     /** 充值（本地账本）：金额 + 渠道，真实落库并写入收付款记录会话 */
     private void recharge() {
         final EditText e = field("充值金额", true);
+        // field() 默认给水平行用的 (0,weight=1)，放进垂直容器会宽度为 0，这里改成 MATCH_PARENT
+        e.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         LinearLayout wrap = new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dd(20), dd(10), dd(20), 0); wrap.addView(e);
+        wrap.setPadding(dd(20), dd(10), dd(20), 0);
+        wrap.addView(UiKit.text(this, "充值金额（元）", 13, UiKit.sub(), false));
+        wrap.addView(e);
+        // 3.1.1：AlertDialog 的 single-choice 列表会顶掉 setView，导致"能看到渠道、找不到金额输入框"，
+        // 点确认必然提示"请输入有效金额"。改为金额框 + RadioGroup 同在一个自定义 View 里。
         final String[] channels = {"本地零钱", "银行卡", "支付宝", "微信"};
-        final int[] pick = {0};
+        final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        rg.setOrientation(android.widget.RadioGroup.VERTICAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = dd(10); rg.setLayoutParams(rlp);
+        for (int i = 0; i < channels.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setText(channels[i]); rb.setId(1000 + i); rb.setTextSize(16);
+            rb.setTextColor(UiKit.text()); rb.setPadding(dd(4), dd(8), dd(4), dd(8));
+            rg.addView(rb);
+        }
+        rg.check(1000);
+        wrap.addView(rg);
         new androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("充值（本地账本记账，不产生真实资金）")
-            .setSingleChoiceItems(channels, 0, new android.content.DialogInterface.OnClickListener() {
-                @Override public void onClick(android.content.DialogInterface d, int w) { pick[0] = w; }
-            }).setView(wrap)
+            .setView(wrap)
             .setPositiveButton("确认充值", new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
                     double a = parse(e.getText().toString());
                     if (a <= 0) { toast("请输入有效金额"); return; }
-                    boolean ok = YuelRepo.get(WalletActivity.this).recharge(a, channels[pick[0]]);
-                    toast(ok ? "充值 ¥" + a + " 已记入本地账本" : "充值失败");
+                    int idx = Math.max(0, rg.getCheckedRadioButtonId() - 1000);
+                    boolean ok = YuelRepo.get(WalletActivity.this).recharge(a, channels[idx]);
+                    toast(ok ? "充值 ¥" + a + " 已记入本地账本（" + channels[idx] + "）" : "充值失败");
                     if (ok) render();
                 }
             }).setNegativeButton("取消", null).show();

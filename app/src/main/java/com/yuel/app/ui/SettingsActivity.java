@@ -97,7 +97,7 @@ public final class SettingsActivity extends AppCompatActivity {
         storageRow(card);
         add(card, "关于YUEL", R.drawable.ic_set_info, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                toast("YUEL 3.1.0 · 领取式红包 / 全链路加密 / 实时通话与共享屏幕");
+                startActivity(new Intent(SettingsActivity.this, AboutActivity.class));
             }
         }, false);
         list.addView(card);

@@ -46,14 +46,20 @@ public final class SecurityActivity extends AppCompatActivity {
             list.addView(v);
         }
     }
+    private TextView section(String s) {
+        TextView v = UiKit.text(this, s, 13, UiKit.brand(), true);
+        v.setPadding(UiKit.dp(this, 4), UiKit.dp(this, 12), 0, UiKit.dp(this, 4));
+        return v;
+    }
     private void buildReport() {
         final YuelRepo r = YuelRepo.get(this);
         Yec.Result res;
+        String selfErr = "";
         try { res = Yec.selfTest(this); }
-        catch (Throwable t) { res = null; }
+        catch (Throwable t) { res = null; selfErr = t.getClass().getSimpleName() + ": " + t.getMessage(); }
         int safe = YuShieldPolicy.levelColor(YuShieldPolicy.LEVEL_SAFE);
         int notice = YuShieldPolicy.levelColor(YuShieldPolicy.LEVEL_NOTICE);
-        final String brief = res == null ? "自检异常，已隔离展示" : res.brief();
+        final String brief = res == null ? "自检异常，已隔离展示（" + selfErr + "）" : res.brief();
         final int color = res != null && res.allPass() ? safe : notice;
 
         safeCard("YUEL 安全中心",
@@ -94,13 +100,15 @@ public final class SecurityActivity extends AppCompatActivity {
         list.addView(fix);
 
         try {
+            list.addView(section("YEC/1 自研加密系统 · 自检结论"));
             YuShieldReport report = YuShield.report(this);
             for (YuShieldReport.Item it : report.items())
                 safeCard(it.title, it.detail, YuShieldPolicy.levelColor(it.level));
         } catch (Throwable t) {
-            safeCard("YU盾 报告", "报告生成异常，已隔离：" + t.getClass().getSimpleName(), notice);
+            safeCard("YU盾 报告", "报告生成异常，已隔离：" + t.getClass().getSimpleName()
+                    + " · " + t.getMessage(), notice);
         }
-        TextView v = UiKit.text(this, "YUEL 3.1.0 · " + Yec.SIGNATURE + " · " + YuShield.SIGNATURE
+        TextView v = UiKit.text(this, "YUEL 3.2.0 · " + Yec.SIGNATURE + " · " + YuShield.SIGNATURE
                         + " · 纪元 " + YecKeyVault.epoch(this) + " · 协议签名 "
                         + (YecProtocol.selfTest() ? "就绪" : "异常"),
                 12, UiKit.SUB, false);

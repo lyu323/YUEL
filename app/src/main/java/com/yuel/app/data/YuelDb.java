@@ -14,7 +14,7 @@ import java.util.UUID;
 public final class YuelDb extends SQLiteOpenHelper {
     private static final String PURSE_SQL = "CREATE TABLE purses(tid TEXT PRIMARY KEY, direction TEXT, amt REAL, note TEXT, gift INTEGER, peer TEXT, conv TEXT, mid TEXT, ts INTEGER, expire INTEGER, state TEXT, claim_ts INTEGER)";
     public static final String NAME = "yuel.db";
-    public static final int VER = 7;
+    public static final int VER = 8;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -27,7 +27,7 @@ public final class YuelDb extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE conversations(id TEXT PRIMARY KEY, name TEXT, summary TEXT, time TEXT, avatar INTEGER, badge INTEGER, pinned INTEGER, kind INTEGER, peer_id TEXT, updated INTEGER)");
         d.execSQL("CREATE TABLE contacts(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, online INTEGER, letter TEXT)");
-        d.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, conv_id TEXT, from_id TEXT, from_name TEXT, body TEXT, ts INTEGER, mine INTEGER, type INTEGER, delivered INTEGER DEFAULT 0, packet TEXT, attempts INTEGER DEFAULT 0)");
+        d.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, conv_id TEXT, from_id TEXT, from_name TEXT, body TEXT, ts INTEGER, mine INTEGER, type INTEGER, delivered INTEGER DEFAULT 0, packet TEXT, attempts INTEGER DEFAULT 0, last_attempt INTEGER DEFAULT 0)");
         d.execSQL("CREATE TABLE moments(id TEXT PRIMARY KEY, author TEXT, text TEXT, image INTEGER, likes INTEGER, ts INTEGER)");
         d.execSQL("CREATE TABLE wallet(id TEXT PRIMARY KEY, title TEXT, amount REAL, ts INTEGER, note TEXT)");
         d.execSQL("CREATE TABLE peers(id TEXT PRIMARY KEY, name TEXT, ip TEXT, last_seen INTEGER)");
@@ -75,6 +75,12 @@ public final class YuelDb extends SQLiteOpenHelper {
         }
         if (a < 7) {
             d.execSQL("CREATE TABLE IF NOT EXISTS " + PURSE_SQL.substring("CREATE TABLE ".length()));
+        }
+        if (a < 8) {
+            // 3.1.1：onCreate 早期版本漏建 last_attempt，新装/清数据后 undelivered() 直接抛
+            // SQLiteException，导致 YEC 自检与 YU盾 报告双双异常、安全中心只剩骨架、补发链路瘫痪。
+            try { d.execSQL("ALTER TABLE messages ADD COLUMN last_attempt INTEGER DEFAULT 0"); }
+            catch (Exception ignored) {}
         }
         if (a < 6) {
             // 2.9.1：真实媒体跨设备落盘绑定 + 转账到账幂等
@@ -299,6 +305,24 @@ public final class YuelDb extends SQLiteOpenHelper {
         ok = ok && expiredPurses(System.currentTimeMillis()).size() >= 0 && purseCount(null) >= 1;
         exec("DELETE FROM purses WHERE tid=?", t);
         return ok;
+    }
+
+    /** 3.2.0：自检 messages 必备列，避免 onCreate 漏列再次让 undelivered / 补发 / 自检整体抛 SQLiteException */
+    public synchronized boolean schemaSelfTest() {
+        Cursor c = null;
+        try {
+            c = raw("PRAGMA table_info(messages)", null);
+            int n = 0;
+            String[] need = {"delivered", "packet", "attempts", "last_attempt"};
+            boolean[] got = new boolean[need.length];
+            while (c != null && c.moveToNext()) {
+                String col = c.getString(1);
+                for (int i = 0; i < need.length; i++) if (need[i].equals(col)) got[i] = true;
+            }
+            for (boolean b : got) if (b) n++;
+            return n == need.length;
+        } catch (Throwable t) { return false; }
+        finally { if (c != null) try { c.close(); } catch (Throwable ignored) {} }
     }
 
     public synchronized Cursor undelivered(long since, long now) {
