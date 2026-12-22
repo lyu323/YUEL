@@ -14,7 +14,7 @@ import java.util.UUID;
 public final class YuelDb extends SQLiteOpenHelper {
     private static final String PURSE_SQL = "CREATE TABLE purses(tid TEXT PRIMARY KEY, direction TEXT, amt REAL, note TEXT, gift INTEGER, peer TEXT, conv TEXT, mid TEXT, ts INTEGER, expire INTEGER, state TEXT, claim_ts INTEGER)";
     public static final String NAME = "yuel.db";
-    public static final int VER = 8;
+    public static final int VER = 9;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -27,7 +27,7 @@ public final class YuelDb extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE conversations(id TEXT PRIMARY KEY, name TEXT, summary TEXT, time TEXT, avatar INTEGER, badge INTEGER, pinned INTEGER, kind INTEGER, peer_id TEXT, updated INTEGER)");
         d.execSQL("CREATE TABLE contacts(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, online INTEGER, letter TEXT)");
-        d.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, conv_id TEXT, from_id TEXT, from_name TEXT, body TEXT, ts INTEGER, mine INTEGER, type INTEGER, delivered INTEGER DEFAULT 0, packet TEXT, attempts INTEGER DEFAULT 0, last_attempt INTEGER DEFAULT 0)");
+        d.execSQL("CREATE TABLE messages(id TEXT PRIMARY KEY, conv_id TEXT, from_id TEXT, from_name TEXT, body TEXT, ts INTEGER, mine INTEGER, type INTEGER, delivered INTEGER DEFAULT 0, packet TEXT, attempts INTEGER DEFAULT 0, last_attempt INTEGER DEFAULT 0, local INTEGER DEFAULT 0)");
         d.execSQL("CREATE TABLE moments(id TEXT PRIMARY KEY, author TEXT, text TEXT, image INTEGER, likes INTEGER, ts INTEGER)");
         d.execSQL("CREATE TABLE wallet(id TEXT PRIMARY KEY, title TEXT, amount REAL, ts INTEGER, note TEXT)");
         d.execSQL("CREATE TABLE peers(id TEXT PRIMARY KEY, name TEXT, ip TEXT, last_seen INTEGER)");
@@ -75,6 +75,20 @@ public final class YuelDb extends SQLiteOpenHelper {
         }
         if (a < 7) {
             d.execSQL("CREATE TABLE IF NOT EXISTS " + PURSE_SQL.substring("CREATE TABLE ".length()));
+        }
+        if (a < 9) {
+            // 3.4.0：本地账本通知与真实网络消息分列。此前 insertLocalMessage 落 mine=1/delivered=0，
+            // 点「未送达·点按重试」会经 resendPacket 把充值通知广播给对端，造成"本地充值却发消息"。
+            try { d.execSQL("ALTER TABLE messages ADD COLUMN local INTEGER DEFAULT 0"); }
+            catch (Exception ignored) {}
+            // 系统会话（peer_id=u_wallet）里的消息一律标为本地，永不进补发/重封装链路
+            d.execSQL("UPDATE messages SET local=1 WHERE conv_id IN "
+                    + "(SELECT id FROM conversations WHERE peer_id='u_wallet')");
+            // local=2：claim/expire 控制包，仍需走 ack/补发，但不参与 msg 重封装、不显示聊天送达状态
+            d.execSQL("UPDATE messages SET local=2 WHERE local=1 AND packet LIKE '%\"t\":\"purse\"%'");
+            // 清掉历史误发的充值通知及其待送达密文
+            d.execSQL("DELETE FROM messages WHERE local=1 AND body LIKE '充值 ¥%'");
+            d.execSQL("UPDATE messages SET packet=NULL, delivered=1 WHERE local=1");
         }
         if (a < 8) {
             // 3.1.1：onCreate 早期版本漏建 last_attempt，新装/清数据后 undelivered() 直接抛
@@ -184,13 +198,13 @@ public final class YuelDb extends SQLiteOpenHelper {
     }
     public synchronized List<YuelModels.Message> messages(String convId) {
         List<YuelModels.Message> out = new ArrayList<>();
-        Cursor c = raw("SELECT id,conv_id,from_id,from_name,body,ts,mine,type,COALESCE(delivered,0) FROM messages WHERE conv_id=? ORDER BY ts ASC", new String[]{convId});
+        Cursor c = raw("SELECT id,conv_id,from_id,from_name,body,ts,mine,type,COALESCE(delivered,0),COALESCE(local,0) FROM messages WHERE conv_id=? ORDER BY ts ASC", new String[]{convId});
         try {
             while (c.moveToNext()) {
                 YuelModels.Message m = new YuelModels.Message();
                 m.id=c.getString(0); m.convId=c.getString(1); m.fromId=c.getString(2); m.fromName=c.getString(3);
                 m.body=c.getString(4); m.ts=c.getLong(5); m.mine=c.getInt(6); m.type=c.getInt(7);
-                m.delivered=c.getInt(8);
+                m.delivered=c.getInt(8); m.local=c.getInt(9);
                 out.add(m);
             }
         } finally { c.close(); }
@@ -313,7 +327,7 @@ public final class YuelDb extends SQLiteOpenHelper {
         try {
             c = raw("PRAGMA table_info(messages)", null);
             int n = 0;
-            String[] need = {"delivered", "packet", "attempts", "last_attempt"};
+            String[] need = {"delivered", "packet", "attempts", "last_attempt", "local"};
             boolean[] got = new boolean[need.length];
             while (c != null && c.moveToNext()) {
                 String col = c.getString(1);
@@ -327,7 +341,7 @@ public final class YuelDb extends SQLiteOpenHelper {
 
     public synchronized Cursor undelivered(long since, long now) {
         return raw("SELECT id,conv_id,packet,COALESCE(attempts,0) FROM messages"
-                + " WHERE mine=1 AND COALESCE(delivered,0)=0 AND packet IS NOT NULL"
+                + " WHERE mine=1 AND COALESCE(local,0)!=1 AND COALESCE(delivered,0)=0 AND packet IS NOT NULL"
                 + " AND ts>=? AND COALESCE(last_attempt,0) <= ? - "
                 + "(CASE WHEN COALESCE(attempts,0)<3 THEN 3000"
                 + " WHEN COALESCE(attempts,0)<12 THEN 10000 ELSE 60000 END)"
@@ -344,8 +358,8 @@ public final class YuelDb extends SQLiteOpenHelper {
                 + " AND packet IS NOT NULL");
     }
     public synchronized int pendingCount() {
-        Cursor c = raw("SELECT COUNT(*) FROM messages WHERE mine=1 AND COALESCE(delivered,0)=0"
-                + " AND packet IS NOT NULL", null);
+        Cursor c = raw("SELECT COUNT(*) FROM messages WHERE mine=1 AND COALESCE(local,0)!=1"
+                + " AND COALESCE(delivered,0)=0 AND packet IS NOT NULL", null);
         int n = 0;
         try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
         return n;

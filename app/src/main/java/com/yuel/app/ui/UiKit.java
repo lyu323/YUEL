@@ -200,6 +200,12 @@ public final class UiKit {
     /** 3.1.0 带消息 id 与时间：未送达超过 10 秒显示真实状态并提供「重封装 + 补发」入口，不再干等 */
     public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant,
                                       boolean delivered, final String mid, long ts) {
+        return bubble(c, mine, type, s, variant, delivered, mid, ts, false);
+    }
+    /** 3.4.0 localOnly：本机账本通知/控制回执不显示"发送中/未送达"，也不提供网络化重试入口 */
+    public static LinearLayout bubble(Context c, boolean mine, int type, String s, int variant,
+                                      boolean delivered, final String mid, long ts,
+                                      final boolean localOnly) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(mine ? Gravity.END : Gravity.START);
         row.setPadding(0, dp(c, 5), 0, dp(c, 5));
@@ -256,8 +262,10 @@ public final class UiKit {
             holder.addView(textBubble(c, mine, s == null ? "" : s));
         }
         if (mine) {
-            final boolean stale = !delivered && ts > 0 && System.currentTimeMillis() - ts > 10000L;
-            TextView flag = text(c, delivered ? "已送达" : (stale ? "未送达 · 点按重试" : "发送中"),
+            final boolean stale = !localOnly && !delivered && ts > 0
+                    && System.currentTimeMillis() - ts > 10000L;
+            TextView flag = text(c, localOnly ? "本地记录" : delivered ? "已送达"
+                    : (stale ? "未送达 · 点按重试" : "发送中"),
                     10, stale ? 0xFFFF7A45 : sub(), false);
             if (stale) flag.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -392,49 +400,92 @@ public final class UiKit {
         });
         return v;
     }
-    /** 3.0.0 转账/红包卡片：显示真实金额、备注与单据状态；接收方点「领取」才入账 */
-    private static LinearLayout transferCard(final Context c, boolean mine, final String s, boolean gift) {
-        double amt = 0; String note = "", from = "", tid = "";
+    /** 3.4.0 转账/红包卡片：对齐参考图 —— 橙金气泡 + 圆环勾 + 金额/状态 + 底部类型标签。
+     *  状态取自真实 purses 单据：发出方已领取=已被接收，接收方已领取=已收款。 */
+    private static View transferCard(final Context c, boolean mine, final String s, boolean gift) {
+        double amt = 0; String note = "", tid = "";
         try {
             org.json.JSONObject o = new org.json.JSONObject(s == null ? "" : s);
-            amt = o.optDouble("amt", 0); note = o.optString("note", "");
-            from = o.optString("from", ""); tid = o.optString("tid", "");
+            amt = o.optDouble("amt", 0); note = o.optString("note", ""); tid = o.optString("tid", "");
         } catch (Exception ignored) {}
         final com.yuel.app.data.YuelModels.Purse p = tid.isEmpty() ? null
                 : com.yuel.app.data.YuelDb.get(c).purse(tid);
         String state = p == null ? "" : p.state;
+        boolean claimed = com.yuel.app.data.YuelDb.P_CLAIMED.equals(state);
+        boolean dim = com.yuel.app.data.YuelDb.P_REFUNDED.equals(state)
+                || com.yuel.app.data.YuelDb.P_EXPIRED.equals(state);
         String tag;
-        if (com.yuel.app.data.YuelDb.P_CLAIMED.equals(state)) tag = "已领取 · 已到账";
+        if (claimed) tag = (p != null && "in".equals(p.direction)) ? "已收款" : "已被接收";
         else if (com.yuel.app.data.YuelDb.P_REFUNDED.equals(state)) tag = "已退还";
         else if (com.yuel.app.data.YuelDb.P_EXPIRED.equals(state)) tag = "已过期 · 未入账";
         else if (com.yuel.app.data.YuelDb.P_PENDING.equals(state)) {
             long left = Math.max(0, p.expire - System.currentTimeMillis());
-            tag = (p.direction != null && p.direction.equals("in") ? "待领取 · 点击领取" : "等待对方领取")
+            tag = ("in".equals(p.direction) ? "待领取 · 点击领取" : "等待对方领取")
                     + " · 剩余 " + (left / 3600000L) + " 小时";
         } else tag = "待领取";
 
+        int[] colors = dim ? new int[]{0xFFB6A89B, 0xFF9E8E80}
+                : new int[]{0xFFD9953E, 0xFFC07A28};
+        LinearLayout wrap = new LinearLayout(c); wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setClipChildren(false); wrap.setClipToPadding(false);
+
         LinearLayout v = new LinearLayout(c); v.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable gd = new GradientDrawable();
-        boolean dim = com.yuel.app.data.YuelDb.P_REFUNDED.equals(state)
-                || com.yuel.app.data.YuelDb.P_EXPIRED.equals(state);
-        gd.setColors(dim ? new int[]{0xFFB9AFA6, 0xFFA99A90} : new int[]{0xFFFFB84D, 0xFFF08A2E});
-        gd.setCornerRadius(dp(c, 16));
-        v.setBackground(gd); v.setPadding(dp(c, 15), dp(c, 12), dp(c, 15), dp(c, 12));
-        v.addView(text(c, gift ? "🧧 红包" : "💸 转账", 13, 0xFFFFFFFF, true));
-        TextView money = text(c, "¥ " + String.format(java.util.Locale.CHINA, "%.2f", amt),
-                22, 0xFFFFFFFF, true);
-        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
-        mp.topMargin = dp(c, 6); money.setLayoutParams(mp); v.addView(money);
-        v.addView(text(c, (note.isEmpty() ? "无备注" : note)
-                + (from.isEmpty() ? "" : " · " + from), 11, 0xEEFFFFFF, false));
-        TextView st = text(c, tag, 12, 0xFFFFFFFF, true);
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
+        gd.setCornerRadius(dp(c, 12)); v.setBackground(gd);
+        v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 10));
+
+        LinearLayout head = new LinearLayout(c); head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        // 圆环 + 勾：状态兑现时更亮，待领取时半透明
+        FrameLayout ring = new FrameLayout(c);
+        GradientDrawable rd = new GradientDrawable(); rd.setShape(GradientDrawable.OVAL);
+        rd.setColor(0x00000000); rd.setStroke(Math.max(2, dp(c, 3)),
+                claimed ? 0xAAFFFFFF : 0x66FFFFFF);
+        ring.setBackground(rd);
+        ring.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 52), dp(c, 52)));
+        TextView check = text(c, "✓", 28, claimed ? 0xEEFFFFFF : 0xAAFFFFFF, true);
+        check.setGravity(Gravity.CENTER);
+        ring.addView(check, new FrameLayout.LayoutParams(-1, -1));
+        head.addView(ring);
+        LinearLayout info = new LinearLayout(c); info.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-2, -2);
+        ip.leftMargin = dp(c, 14); info.setLayoutParams(ip);
+        info.addView(text(c, "¥" + String.format(java.util.Locale.CHINA, "%.2f", amt),
+                24, 0xFFFFFFFF, true));
+        TextView st = text(c, tag, 15, 0xEEFFFFFF, false);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-        sp.topMargin = dp(c, 6); st.setLayoutParams(sp); v.addView(st);
+        sp.topMargin = dp(c, 3); st.setLayoutParams(sp); info.addView(st);
+        if (!note.isEmpty()) {
+            TextView nt = text(c, note, 11, 0xBBFFFFFF, false);
+            nt.setMaxWidth(dp(c, 170)); nt.setSingleLine(true);
+            info.addView(nt);
+        }
+        head.addView(info);
+        v.addView(head);
+
+        View sep = new View(c); sep.setBackgroundColor(0x33FFFFFF);
+        LinearLayout.LayoutParams sepP = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1)));
+        sepP.topMargin = dp(c, 12); sep.setLayoutParams(sepP); v.addView(sep);
+        TextView label = text(c, gift ? "红包" : "转账", 12, 0xDDFFFFFF, false);
+        LinearLayout.LayoutParams lpp = new LinearLayout.LayoutParams(-2, -2);
+        lpp.topMargin = dp(c, 7); label.setLayoutParams(lpp); v.addView(label);
+
+        // 气泡尖角：旋转 45° 的同色小方块压在卡片边缘
+        View tail = new View(c);
+        GradientDrawable td = new GradientDrawable(); td.setColor(colors[1]);
+        tail.setBackground(td); tail.setRotation(45f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(c, 13), dp(c, 13));
+        tlp.topMargin = dp(c, 26);
+        if (mine) tlp.leftMargin = -dp(c, 7); else tlp.rightMargin = -dp(c, 7);
+        tail.setLayoutParams(tlp);
+
+        if (mine) { wrap.addView(v); wrap.addView(tail); }
+        else { wrap.addView(tail); wrap.addView(v); }
 
         if (p != null && com.yuel.app.data.YuelDb.P_PENDING.equals(state)) {
             final boolean receivable = "in".equals(p.direction);
             final String fTid = tid;
-            v.setOnClickListener(new View.OnClickListener() {
+            wrap.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View x) {
                     if (receivable) {
                         new androidx.appcompat.app.AlertDialog.Builder(c).setTitle("领取")
@@ -442,7 +493,7 @@ public final class UiKit {
                             .setPositiveButton("领取", new android.content.DialogInterface.OnClickListener() {
                                 @Override public void onClick(android.content.DialogInterface d, int w) {
                                     boolean ok = com.yuel.app.data.YuelRepo.get(c).claimTransfer(fTid);
-                                    android.widget.Toast.makeText(c, ok ? "领取成功，已到账" : "已过期或已领取",
+                                    android.widget.Toast.makeText(c, ok ? "领取成功，已收款" : "已过期或已领取",
                                             android.widget.Toast.LENGTH_SHORT).show();
                                 }
                             }).setNegativeButton("取消", null).show();
@@ -460,7 +511,7 @@ public final class UiKit {
                 }
             });
         }
-        return v;
+        return wrap;
     }
 
     private static TextView textBubble(Context c, boolean mine, String s) {

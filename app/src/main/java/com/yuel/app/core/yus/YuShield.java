@@ -105,6 +105,11 @@ public final class YuShield {
                 + "前台服务 " + (com.yuel.app.net.YuelService.up() ? "在线" : "未启动")
                 + " · " + com.yuel.app.net.YuelCall.get().status()
                 + "\n加号面板彩色卡片与键盘互斥，收藏入口修正为 favorites", safe);
+        r.add("本地账本守护", "3.4.0 充值纯本机记账：只写 wallet 流水，不写会话、不发网络包\n"
+                + "messages.local 三态：0 网络消息 / 1 本地通知 / 2 控制包（仍走 ack 补发）\n"
+                + "resendPacket 只作用于 packet 非空且 local=0 的真实网络消息；补发 SQL 排除 local=1\n"
+                + "转账/红包卡片对齐参考图：橙金气泡 + 圆环勾 + 已被接收/已收款 + 类型标签\n"
+                + "DB v9 迁移清理历史误发的充值通知，控制包与账本通知不再互相污染", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -112,7 +117,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 19
+        return SIGNATURE.contains("1.0.0") && r.size() >= 20
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

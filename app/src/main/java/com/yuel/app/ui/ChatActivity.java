@@ -169,7 +169,7 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             }
             prev = m.ts;
             LinearLayout row = UiKit.bubble(this, m.mine == 1, m.type, m.body, 1,
-                    m.delivered == 1, m.id, m.ts);
+                    m.delivered == 1, m.id, m.ts, m.local != 0);
             row.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
                     new androidx.appcompat.app.AlertDialog.Builder(ChatActivity.this)

@@ -289,14 +289,19 @@ public final class YuelRepo {
      *  同时立即补发 + 宣告上线，彻底解开"旧密文永远解不开→永远不回 ack"的死锁。 */
     public synchronized void resendPacket(String pid, String peerEp) {
         if (pid == null || pid.isEmpty()) return;
+        // 3.4.0：只重封装"原本就是网络消息"的记录；本地账本通知（local=1/无 packet）一律拒绝
         android.database.Cursor cu = db.raw(
-                "SELECT conv_id,body,type,delivered FROM messages WHERE id=? AND mine=1", new String[]{pid});
+                "SELECT conv_id,body,type,delivered FROM messages WHERE id=? AND mine=1"
+                + " AND COALESCE(local,0)=0 AND packet IS NOT NULL", new String[]{pid});
         String cid = "", body = ""; int type = 0, delivered = 1;
         try {
             if (cu.moveToFirst()) { cid = cu.getString(0); body = cu.getString(1);
                 type = cu.getInt(2); delivered = cu.getInt(3); }
         } finally { cu.close(); }
         if (delivered == 1 || body.isEmpty()) return;
+        // 双保险：本地系统会话永不外发
+        YuelModels.Conv lcv = conv(cid);
+        if (lcv != null && "u_wallet".equals(lcv.peerId)) return;
         // 媒体包只重发索引串，不带本机绝对路径
         if (type == 1 || type == 3) {
             String[] p = body.split("\\|", 4);
@@ -345,7 +350,11 @@ public final class YuelRepo {
     /** 控制包挂在本地系统消息上，复用 delivered/ack/指数退避补发，确保领取与退还回执不丢 */
     private void sendControl(String tid, String action, double amt, String memo) {
         try {
-            String mid = insertLocalMessageEx(findOrCreateConv("u_wallet", "收付款记录", 0), memo, 0);
+            // local=2：控制包挂本地系统消息以复用 ack/退避补发，但不是聊天送达状态
+            String cid = findOrCreateConv("u_wallet", "收付款记录", 0);
+            String mid = insertMessage(cid, selfId(), selfName(), memo,
+                    System.currentTimeMillis(), 1, 0, 2);
+            touchConv(cid, memo, 0);
             JSONObject j = new JSONObject();
             j.put("t", "purse"); j.put("id", mid); j.put("from", selfId());
             j.put("action", action); j.put("tid", tid); j.put("amt", amt);
@@ -353,6 +362,7 @@ public final class YuelRepo {
             String packet = j.toString();
             db.savePacket(mid, packet);
             YuelTransport.get().send(packet);
+            YuelBus.get().post("message");
         } catch (Exception ignored) {}
     }
     /** 收到 claim / expire 控制包：只改单据状态与记账通知，绝不重复入账 */
@@ -413,13 +423,16 @@ public final class YuelRepo {
     }
 
     private String insertMessage(String convId, String fromId, String fromName, String body,
-                               long ts, int mine, int type) {
+                               long ts, int mine, int type) { return insertMessage(convId, fromId, fromName, body, ts, mine, type, 0); }
+    private String insertMessage(String convId, String fromId, String fromName, String body,
+                               long ts, int mine, int type, int local) {
         String id = "m_" + YuelDb.newId();
         ContentValues v = new ContentValues();
         v.put("id", id); v.put("conv_id", convId);
         v.put("from_id", fromId); v.put("from_name", fromName); v.put("body", body);
         v.put("ts", ts); v.put("mine", mine); v.put("type", type);
-        v.put("delivered", mine == 0 ? 1 : 0);
+        v.put("delivered", mine == 0 || local == 1 ? 1 : 0);
+        v.put("local", local);
         db.put("messages", v);
         return id;
     }
@@ -427,7 +440,8 @@ public final class YuelRepo {
         insertLocalMessageEx(convId, body, type);
     }
     public String insertLocalMessageEx(String convId, String body, int type) {
-        String id = insertMessage(convId, selfId(), selfName(), body, System.currentTimeMillis(), 1, type);
+        String id = insertMessage(convId, selfId(), selfName(), body,
+                System.currentTimeMillis(), 1, type, 1);
         touchConv(convId, body, 0);
         YuelBus.get().post("message");
         return id;
@@ -754,12 +768,9 @@ public final class YuelRepo {
     public boolean recharge(double amount, String channel) {
         if (amount <= 0) return false;
         String ch = channel == null || channel.trim().isEmpty() ? "本地零钱" : channel.trim();
-        boolean ok = receive("充值 · " + ch, amount, "充值渠道：" + ch + "（本地账本）");
-        if (ok) {
-            insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
-                    "充值 ¥" + amount + "（" + ch + "）", 0);
-        }
-        return ok;
+        // 3.4.0：充值纯属本机账本记账，绝不写会话、绝不上网络。
+        // 旧版在此 insertLocalMessage 生成 mine=1 的系统消息，被"点按重试"重封装广播给对端。
+        return receive("充值 · " + ch, amount, "充值渠道：" + ch + "（本地账本）");
     }
     /** 2.9.0 钱包真实统计：本月支出、卡包张数、近 N 笔流水（全部走 SQLite 聚合） */
     public double monthExpense() {

@@ -305,7 +305,7 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
         rg.check(1000);
         wrap.addView(rg);
         new androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("充值（本地账本记账，不产生真实资金）")
+            .setTitle("充值（仅本机记账 · 不发消息 · 不产生真实资金）")
             .setView(wrap)
             .setPositiveButton("确认充值", new android.content.DialogInterface.OnClickListener() {
                 @Override public void onClick(android.content.DialogInterface d, int w) {
@@ -313,7 +313,7 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
                     if (a <= 0) { toast("请输入有效金额"); return; }
                     int idx = Math.max(0, rg.getCheckedRadioButtonId() - 1000);
                     boolean ok = YuelRepo.get(WalletActivity.this).recharge(a, channels[idx]);
-                    toast(ok ? "充值 ¥" + a + " 已记入本地账本（" + channels[idx] + "）" : "充值失败");
+                    toast(ok ? "充值 ¥" + a + " 已记入本地账本（" + channels[idx] + "），不会发送给任何人" : "充值失败");
                     if (ok) render();
                 }
             }).setNegativeButton("取消", null).show();

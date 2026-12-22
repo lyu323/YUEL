@@ -64,7 +64,7 @@ jobs:
           keys=['YEC/1.0.0','YUS/1.0.0','yec-lifecycle/1.0.0','yec-stability-v3/1.0.0',
                 'yus-boundary/1.0.0','AES/GCM/NoPadding','HmacSHA256','AndroidKeyStore',
                 'Lcom/yuel/app/core/yec/Yec;','Lcom/yuel/app/core/yus/YuShield;',
-                'YuelTransport/3.3.0','yuel.db','CREATE TABLE conversations',
+                'YuelTransport/3.4.0','yuel.db','CREATE TABLE conversations',
                 'YUEL:ADD:','YUEL:PAY:','UDP_PORT','TCP_PORT','QRCodeWriter',
                 'Lcom/yuel/app/data/YuelRepo;','Lcom/yuel/app/data/YuelDb;',
                 'Lcom/yuel/app/net/YuelTransport;','Lcom/yuel/app/ui/YuelIconSwitcher;',
@@ -87,7 +87,8 @@ jobs:
                 'PRAGMA table_info(messages)','余额不足，请先到钱包充值','检查更新',
                 'Lcom/yuel/app/net/YuelCallActionReceiver;','com.yuel.app.action.CALL_ACCEPT',
                 'USE_FULL_SCREEN_INTENT','INVITE_TIMEOUT_MS','链路详情 ›','yuel_lan_call',
-                'com.yuel.app.action.CALL_REJECT','媒体通道不可达','来电守护','已重呼','取消呼叫']
+                'com.yuel.app.action.CALL_REJECT','媒体通道不可达','来电守护','已重呼','取消呼叫',
+                'local INTEGER DEFAULT 0','已被接收','已收款','仅本机记账','不会发送给任何人']
           for k in keys:
               assert k.encode() in d, 'dex 缺常量: '+k
           # AGP 8 默认短化资源路径（res/-B.png 等），按 PNG IHDR 尺寸核验 5 套密度图标
@@ -121,5 +122,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f YUEL.apk
-          git diff --quiet --cached || git commit -m "YUEL 3.3.0 编译产物 [skip ci]"
+          git diff --quiet --cached || git commit -m "YUEL 3.4.0 编译产物 [skip ci]"
           git push origin main || true

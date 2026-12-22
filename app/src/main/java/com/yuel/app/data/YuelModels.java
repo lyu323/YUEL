@@ -16,7 +16,7 @@ public final class YuelModels {
     public static final class Message {
         public String id, convId, fromId, fromName, body;
         public long ts;
-        public int mine, type, delivered; // type: 0 文字 1 图片 2 语音 3 文件
+        public int mine, type, delivered, local; // local=1：本机账本通知，不走网络
     }
     public static final class Moment {
         public String id, author, text;
