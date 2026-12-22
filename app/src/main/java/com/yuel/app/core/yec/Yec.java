@@ -84,6 +84,15 @@ public final class Yec {
                 && YecStabilityGuard.status().contains("位图兜底"));
         n = check(fail, n, "UI 安全执行契约", YecStabilityGuard.uiRuns() >= 0
                 && YecStabilityGuard.uiFallback() >= 0 && YecStabilityGuard.status().contains("UI 安全执行"));
+        // 2.7.0：护栏对空输入/重绘异常的不变量，用真实调用验证 fail-closed 且不抛异常
+        boolean guardOk = YecStabilityGuard.guardBitmap(null, 100) == null
+                && YecStabilityGuard.guardBitmap("", 100) == null;
+        final int[] probe = {0};
+        YecStabilityGuard.guardUi(null, new Runnable() {
+            @Override public void run() { probe[0]++; }
+        });
+        guardOk = guardOk && probe[0] == 1 && YecStabilityGuard.uiRuns() >= 1;
+        n = check(fail, n, "护栏 V3 空输入与安全执行不变量", guardOk);
         return new Result(n - fail.size(), n, fail);
     }
 

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.os.Build;
@@ -40,7 +41,7 @@ import com.yuel.app.net.YuelTransport;
 
 import java.util.List;
 
-/** YUEL 2.6.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
+/** YUEL 2.7.0 主框架：侧滑抽屉 + 4 tab/加号菜单，无演示数据，全部绑定真实 DB 与网络。 */
 public final class MainActivity extends AppCompatActivity implements YuelBus.Listener {
     private View[] pages = new View[4];
     private FrameLayout content;
@@ -72,12 +73,6 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         });
         findViewById(R.id.btn_plus).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { plusMenu(v); }
-        });
-        findViewById(R.id.btn_close_drawer).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { drawer.closeDrawer(GravityCompat.START); }
-        });
-        findViewById(R.id.btn_status).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "status"); }
         });
         buildDrawer();
         updateHeader();
@@ -395,70 +390,26 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
         }
     }
 
-    /** 抽屉：版式保留，内容全部换真实数据 */
+    /** 抽屉个人区（2.7.0 对齐参考图）：淡绿渐变上直接放头像/昵称/签名，
+     *  冗余的状态胶囊、关闭 X、二维码与标签 chips 全部删除；功能列表图标保持原样。 */
     private void buildDrawer() {
         final YuelRepo r = YuelRepo.get(this);
-        FrameLayout host = findViewById(R.id.drawer_profile);
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(UiKit.round(0xE8FFFFFF, 18));
-        card.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14));
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(UiKit.avatar(this, r.selfName().isEmpty() ? "Y" : r.selfName().substring(0, 1), r.selfAvatar(), 1));
-        TextView name = UiKit.text(this, r.selfName().isEmpty() ? "YUEL" : r.selfName(), 22, 0xFFFA5151, true);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
-        np.leftMargin = UiKit.dp(this, 10); name.setLayoutParams(np); top.addView(name);
-        TextView sw = UiKit.chip(this, "切换账号");
-        sw.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "accounts"); }
-        });
-        top.addView(sw);
-        TextView qr = UiKit.text(this, "▦", 20, UiKit.text(), false);
-        qr.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, QrActivity.class)); }
-        });
-        top.addView(qr);
-        card.addView(top);
-        String sig = r.setting("signature", "");
-        TextView sign = UiKit.text(this, sig.isEmpty() ? "点击设置个性签名" : sig, 15, 0xFF1A1C22, false);
-        sign.setPadding(0, UiKit.dp(this, 10), 0, UiKit.dp(this, 8));
-        sign.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "qqshow"); }
-        });
-        card.addView(sign);
-        card.addView(UiKit.text(this, "1".equals(r.setting("member", "0")) ? "SVIP8 · 会员" : "普通用户",
-                14, 0xFF1A1C22, true));
-        LinearLayout tags = new LinearLayout(this);
-        tags.setOrientation(LinearLayout.HORIZONTAL);
-        String[] ts = {r.selfName(), r.setting("status", "在线"), r.setting("city", "桂平"),
-                r.setting("yuel_id", r.selfId())};
-        for (String s : ts) {
-            String v = s.length() > 9 ? s.substring(0, 9) + "…" : s;
-            TextView t = UiKit.chip(this, v);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
-            p.rightMargin = UiKit.dp(this, 8); t.setLayoutParams(p); tags.addView(t);
-        }
-        tags.setPadding(0, UiKit.dp(this, 10), 0, UiKit.dp(this, 10)); card.addView(tags);
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.HORIZONTAL); bottom.setGravity(Gravity.CENTER_VERTICAL);
-        bottom.addView(UiKit.text(this, interactionText(r), 13, 0xFF1A1C22, false));
-        TextView make = UiKit.chip(this, "创建QQ秀");
-        make.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "qqshow"); }
-        });
-        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
-        make.setGravity(Gravity.END); make.setLayoutParams(mp); bottom.addView(make);
-        card.addView(bottom);
-        host.addView(card, new FrameLayout.LayoutParams(-1, -2));
-
+        com.yuel.app.core.yec.YecStabilityGuard.guardUi(findViewById(R.id.drawer_profile),
+            new Runnable() { @Override public void run() { drawProfile(r); } });
         LinearLayout menu = findViewById(R.id.drawer_menu);
+        menu.removeAllViews();
         String[] names = {"相册","收藏","文件","钱包","会员中心","个性装扮","设置"};
-        for (final String n : names)
-            menu.addView(UiKit.iconRowIcon(this, YuelIcons.of(n), n, 34,
+        for (int i = 0; i < names.length; i++) {
+            final String n = names[i];
+            // 功能 UI 图标不变：继续使用原有彩色裁剪图标
+            LinearLayout row = UiKit.iconRowIcon(this, YuelIcons.of(n), n, 26,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { onDrawerItem(n); }
-                    }));
+                    });
+            row.setMinimumHeight(UiKit.dp(this, 54));
+            menu.addView(row);
+            if (i < names.length - 1) menu.addView(UiKit.divider(this));
+        }
         ((TextView) findViewById(R.id.btn_city)).setText("☀ " + r.setting("city", "桂平"));
         findViewById(R.id.btn_night).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -473,13 +424,79 @@ public final class MainActivity extends AppCompatActivity implements YuelBus.Lis
             @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "city"); }
         });
     }
+    private void drawProfile(final YuelRepo r) {
+        FrameLayout host = findViewById(R.id.drawer_profile);
+        host.removeAllViews();
+        LinearLayout p = new LinearLayout(this); p.setOrientation(LinearLayout.VERTICAL);
+        p.setPadding(UiKit.dp(this, 22), UiKit.dp(this, 12), UiKit.dp(this, 20), 0);
+        // 头像行：淡青灰圆头像 + 绿点 + 黑色昵称 + 签名 + 切换账号胶囊
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout av = new FrameLayout(this);
+        av.setLayoutParams(new LinearLayout.LayoutParams(UiKit.dp(this, 74), UiKit.dp(this, 74)));
+        GradientDrawable circle = new GradientDrawable(); circle.setColor(0xFFC6DDD6);
+        circle.setCornerRadius(UiKit.dp(this, 37)); av.setBackground(circle);
+        String letter = r.selfName().isEmpty() ? "Y" : r.selfName().substring(0, 1);
+        TextView lt = UiKit.text(this, letter, 30, 0xFFFFFFFF, true); lt.setGravity(Gravity.CENTER);
+        av.addView(lt, new FrameLayout.LayoutParams(-1, -1));
+        View dot = new View(this); dot.setBackgroundResource(R.drawable.bg_dot_green);
+        FrameLayout.LayoutParams dp2 = new FrameLayout.LayoutParams(UiKit.dp(this, 14), UiKit.dp(this, 14));
+        dp2.gravity = Gravity.END | Gravity.BOTTOM; av.addView(dot, dp2);
+        top.addView(av);
+        LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+        mp.leftMargin = UiKit.dp(this, 16); mid.setLayoutParams(mp);
+        mid.addView(UiKit.text(this, r.selfName().isEmpty() ? "YUEL" : r.selfName(), 27, 0xFF1A1C22, true));
+        String sig = r.setting("signature", "");
+        TextView sign = UiKit.text(this, sig.isEmpty() ? "点击设置个性签名" : sig, 14, 0xFF6B7280, false);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+        sp.topMargin = UiKit.dp(this, 6); sign.setLayoutParams(sp);
+        sign.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "qqshow"); }
+        });
+        mid.addView(sign);
+        top.addView(mid);
+        TextView sw = UiKit.text(this, "切换账号", 12, 0xFF5A6472, false);
+        GradientDrawable swd = new GradientDrawable(); swd.setColor(0x88FFFFFF);
+        swd.setCornerRadius(UiKit.dp(this, 999));
+        swd.setStroke(Math.max(1, UiKit.dp(this, 1)), 0x22000000);
+        sw.setBackground(swd);
+        sw.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 7), UiKit.dp(this, 12), UiKit.dp(this, 7));
+        sw.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "accounts"); }
+        });
+        top.addView(sw);
+        p.addView(top);
+        p.addView(UiKit.text(this, "1".equals(r.setting("member", "0")) ? "SVIP8 · 会员" : "普通用户",
+                13, 0xFF6B7280, false), new LinearLayout.LayoutParams(-2, -2));
+        ((TextView) p.getChildAt(1)).setPadding(0, UiKit.dp(this, 18), 0, UiKit.dp(this, 16));
+        View sep = new View(this); sep.setBackgroundColor(0x22000000);
+        p.addView(sep, new LinearLayout.LayoutParams(-1, Math.max(1, UiKit.dp(this, 1))));
+        // 互动数据 + 创建QQ秀
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL); bottom.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.setPadding(0, UiKit.dp(this, 14), 0, UiKit.dp(this, 4));
+        TextView it = UiKit.text(this, interactionText(r), 14, 0xFF1A1C22, false);
+        it.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f)); bottom.addView(it);
+        TextView make = UiKit.text(this, "创建QQ秀", 12, 0xFF5A6472, false);
+        GradientDrawable md = new GradientDrawable(); md.setColor(0x88FFFFFF);
+        md.setCornerRadius(UiKit.dp(this, 999));
+        md.setStroke(Math.max(1, UiKit.dp(this, 1)), 0x22000000);
+        make.setBackground(md);
+        make.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 7), UiKit.dp(this, 14), UiKit.dp(this, 7));
+        make.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { FeatureActivity.open(MainActivity.this, "qqshow"); }
+        });
+        bottom.addView(make); p.addView(bottom);
+        host.addView(p, new FrameLayout.LayoutParams(-1, -2));
+    }
     private String interactionText(YuelRepo r) {
         android.database.Cursor c = r.db().raw(
             "SELECT (SELECT COUNT(*) FROM messages), (SELECT COALESCE(SUM(likes),0) FROM moments),"
                 + " (SELECT COALESCE(SUM(badge),0) FROM conversations)", null);
-        String s = "0 条互动    赞 0";
-        try { if (c.moveToFirst()) s = c.getInt(0) + " 条互动    赞 " + c.getInt(1)
-                + (c.getInt(2) > 0 ? "    未读 " + c.getInt(2) : ""); }
+        String s = "0条互动 · 赞0";
+        try { if (c.moveToFirst()) s = c.getInt(0) + "条互动 · 赞" + c.getInt(1)
+                + (c.getInt(2) > 0 ? " · 未读" + c.getInt(2) : ""); }
         finally { c.close(); }
         return s;
     }

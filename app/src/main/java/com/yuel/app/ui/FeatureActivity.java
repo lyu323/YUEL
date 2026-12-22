@@ -10,9 +10,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -33,13 +36,16 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** YUEL 2.6.0 全功能页：所有抽屉/菜单入口都落真实数据或真实系统能力。 */
+/** YUEL 2.7.0 全功能页：所有抽屉/菜单入口都落真实数据或真实系统能力。 */
 public final class FeatureActivity extends Activity implements YuelBus.Listener {
     public static final String KEY = "feature";
     private String feature;
     private LinearLayout box;
-    private int albumTab = 0, favTab = 0;
-    private String albumBucket = "";
+    private int albumTab = 0, favTab = 0, emojiTab = 0;
+    private String albumBucket = "", emojiQuery = "";
+    private LinearLayout emojiBody;
+    private EditText emojiSearchInput;
+    private final TextView[] emojiChipViews = new TextView[EMOJI_CATS.length];
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -56,15 +62,26 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
         back.setLayoutParams(new LinearLayout.LayoutParams(dd(24), dd(24)));
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { finish(); } });
         top.addView(back);
-        TextView head = UiKit.text(this, title(), 18, UiKit.text(), true);
-        head.setGravity(Gravity.CENTER);
-        head.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        boolean emojiPage = "emoji".equals(feature);
+        TextView head = UiKit.text(this, title(), emojiPage ? 24 : 18, UiKit.text(), true);
+        head.setGravity(emojiPage ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (emojiPage) hp.leftMargin = dd(12);
+        head.setLayoutParams(hp);
         top.addView(head);
-        ImageView action = new ImageView(this);
-        action.setImageResource(R.drawable.ic_more);
-        action.setLayoutParams(new LinearLayout.LayoutParams(dd(22), dd(22)));
-        action.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { render(); } });
-        top.addView(action);
+        if (emojiPage) {
+            TextView manage = UiKit.text(this, "管理", 16, UiKit.text(), false);
+            manage.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { emojiManage(); }
+            });
+            top.addView(manage);
+        } else {
+            ImageView action = new ImageView(this);
+            action.setImageResource(R.drawable.ic_more);
+            action.setLayoutParams(new LinearLayout.LayoutParams(dd(22), dd(22)));
+            action.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { render(); } });
+            top.addView(action);
+        }
         root.addView(top, new LinearLayout.LayoutParams(-1, -2));
         View line = new View(this); line.setBackgroundColor(UiKit.line());
         root.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dd(1))));
@@ -462,29 +479,216 @@ public final class FeatureActivity extends Activity implements YuelBus.Listener 
             }).setNegativeButton("取消", null).show();
     }
 
-    // ---------- 表情：真实选择器 ----------
+    // ---------- 表情（对应图3）：搜索 / 分类 / 4 列格子 / 萌宠系列，真实最近使用与系列落库 ----------
+    private static final String[] EMOJI_CATS = {"最近", "热门", "可爱", "搞怪", "动物", "爱心"};
+    private static final String[][] EMOJI_POOL = {
+        {},
+        {"😀","😂","🥰","😎","😭","👍","🎉","⭐","🔥","💬","🌙","☀"},
+        {"😊","🥰","😻","😽","🌸","🍓","🐰","🧸","💖","☺","🌷","🍭"},
+        {"😜","🤪","😝","🤡","👻","💀","🙃","😏","🤭","😈","👽","🫠"},
+        {"🐶","🐱","🐭","🐹","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷"},
+        {"❤","💕","💗","💓","💞","💝","💘","💟","❣","💌","😍","🥺"}
+    };
     private void emoji() {
-        final String[] es = {"😀","😂","🥰","😎","😭","👍","🎉","🌇","🐧","⭐","🔥","💬","🌙","☀","🎮","🎵","🛡️","🖤"};
-        card(new Consumer<LinearLayout>() { @Override public void accept(LinearLayout x) {
-            x.addView(UiKit.text(x.getContext(), "点选表情可插入到聊天输入框", 13, UiKit.sub(), false));
-        }});
-        LinearLayout c = UiKit.card(this);
-        LinearLayout line = null;
-        for (int i = 0; i < es.length; i++) {
-            if (i % 6 == 0) { line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL); c.addView(line); }
-            final String e = es[i];
-            TextView t = UiKit.text(this, e, 26, UiKit.text(), false);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, UiKit.dp(this, 52), 1f);
-            t.setGravity(Gravity.CENTER); t.setLayoutParams(p);
+        final YuelRepo r = YuelRepo.get(this);
+        // 搜索框
+        LinearLayout search = new LinearLayout(this);
+        search.setOrientation(LinearLayout.HORIZONTAL); search.setGravity(Gravity.CENTER_VERTICAL);
+        search.setBackground(rounded(UiKit.surface(), 14));
+        search.setPadding(dd(16), dd(6), dd(16), dd(6));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.bottomMargin = dd(14); search.setLayoutParams(sp);
+        search.addView(UiKit.text(this, "⌕", 20, UiKit.sub(), false));
+        final EditText q = new EditText(this); q.setHint("搜索表情");
+        q.setHintTextColor(UiKit.sub()); q.setTextColor(UiKit.text()); q.setTextSize(15);
+        q.setBackground(null); q.setSingleLine(true);
+        q.setPadding(dd(10), dd(10), dd(4), dd(10));
+        q.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        q.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence cs, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence cs, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable e) {
+                emojiQuery = e.toString().trim(); syncEmojiChips(); drawEmojiBody(YuelRepo.get(FeatureActivity.this));
+            }
+        });
+        emojiSearchInput = q; search.addView(q); box.addView(search);
+        // 分类 chips（横向可滚）
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL);
+        hs.addView(chips);
+        LinearLayout.LayoutParams hsp = new LinearLayout.LayoutParams(-1, -2);
+        hsp.bottomMargin = dd(14); hs.setLayoutParams(hsp);
+        for (int i = 0; i < EMOJI_CATS.length; i++) {
+            final int idx = i;
+            TextView t = UiKit.text(this, EMOJI_CATS[i], 14,
+                    i == emojiTab ? 0xFFFFFFFF : UiKit.text(), i == emojiTab);
+            t.setBackground(i == emojiTab ? rounded(UiKit.brand(), 999) : outlinedChip());
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dd(18), dd(9), dd(18), dd(9));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = dd(8); t.setLayoutParams(cp);
             t.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    emojiTab = idx; emojiQuery = "";
+                    if (emojiSearchInput != null) emojiSearchInput.setText("");
+                    syncEmojiChips(); drawEmojiBody(YuelRepo.get(FeatureActivity.this));
+                }
+            });
+            emojiChipViews[i] = t; chips.addView(t);
+        }
+        box.addView(hs);
+        emojiBody = new LinearLayout(this); emojiBody.setOrientation(LinearLayout.VERTICAL);
+        box.addView(emojiBody);
+        drawEmojiBody(r);
+    }
+    private void syncEmojiChips() {
+        for (int i = 0; i < emojiChipViews.length; i++) {
+            TextView t = emojiChipViews[i]; if (t == null) continue;
+            boolean on = i == emojiTab;
+            t.setTextColor(on ? 0xFFFFFFFF : UiKit.text());
+            t.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            t.setBackground(on ? rounded(UiKit.brand(), 999) : outlinedChip());
+        }
+    }
+    private void drawEmojiBody(final YuelRepo r) {
+        YecStabilityGuard.guardUi(emojiBody, new Runnable() {
+            @Override public void run() { fillEmojiBody(r); }
+        });
+    }
+    private void fillEmojiBody(final YuelRepo r) {
+        if (emojiBody == null) return;
+        emojiBody.removeAllViews();
+        // 表情源：搜索 > 最近 > 分类池
+        final List<String> es = emojiSource(r);
+        if (emojiQuery.isEmpty() && emojiTab == 0 && es.isEmpty())
+            emojiBody.addView(UiKit.text(this, "暂无最近使用，点选任意表情后会出现在这里", 12, UiKit.sub(), false));
+        LinearLayout grid = new LinearLayout(this); grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout line = null;
+        for (int i = 0; i < es.size(); i++) {
+            if (i % 4 == 0) {
+                line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL);
+                grid.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            }
+            final String e = es.get(i);
+            TextView cell = UiKit.text(this, e, 34, UiKit.text(), false);
+            GradientDrawable cd = rounded(UiKit.surface(), 14);
+            cd.setStroke(Math.max(1, dd(1)), UiKit.line()); cell.setBackground(cd);
+            cell.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dd(84), 1f);
+            lp.setMargins(dd(4), dd(4), dd(4), dd(4)); cell.setLayoutParams(lp);
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    pushRecent(r, e);
                     Intent i2 = new Intent(); i2.putExtra("emoji", e); setResult(RESULT_OK, i2);
                     toast("已选择 " + e); finish();
                 }
             });
-            line.addView(t);
+            line.addView(cell);
         }
-        box.addView(c);
+        emojiBody.addView(grid);
+        emojiBody.addView(UiKit.gap(this, 16));
+        // 底部系列卡：真实最近使用进度 + 系列添加状态
+        LinearLayout pack = surfaceCard();
+        LinearLayout prow = new LinearLayout(this); prow.setOrientation(LinearLayout.HORIZONTAL);
+        prow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView face = UiKit.text(this, "🐶", 30, UiKit.text(), false);
+        face.setGravity(Gravity.CENTER); face.setBackground(rounded(0xFFFDEFCF, 999));
+        face.setLayoutParams(new LinearLayout.LayoutParams(dd(64), dd(64))); prow.addView(face);
+        LinearLayout pm = new LinearLayout(this); pm.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams pmp = new LinearLayout.LayoutParams(0, -2, 1f);
+        pmp.leftMargin = dd(14); pm.setLayoutParams(pmp);
+        pm.addView(UiKit.text(this, "YUEL 萌宠系列", 17, UiKit.text(), true));
+        pm.addView(UiKit.text(this, "24个表情", 13, UiKit.sub(), false));
+        float used = Math.min(1f, recentEmojis(r).size() / 24f);
+        LinearLayout track = new LinearLayout(this); track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setBackground(rounded(UiKit.surface2(), 999));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dd(6));
+        tp.topMargin = dd(10); track.setLayoutParams(tp);
+        View fill = new View(this); fill.setBackground(rounded(UiKit.brand(), 999));
+        track.addView(fill, new LinearLayout.LayoutParams(0, -1, Math.max(0.02f, used)));
+        track.addView(new View(this), new LinearLayout.LayoutParams(0, -1, Math.max(0f, 1f - used)));
+        pm.addView(track);
+        prow.addView(pm);
+        boolean added = "1".equals(r.setting("emoji_pet", "0"));
+        TextView btn = UiKit.text(this, added ? "已添加" : "添加", 15, 0xFFFFFFFF, true);
+        btn.setBackground(rounded(UiKit.brand(), 999)); btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dd(22), dd(11), dd(22), dd(11));
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean a = !"1".equals(r.setting("emoji_pet", "0"));
+                r.setSetting("emoji_pet", a ? "1" : "0");
+                toast(a ? "萌宠系列已加入我的表情" : "已移除萌宠系列"); render();
+            }
+        });
+        prow.addView(btn); pack.addView(prow);
+        emojiBody.addView(pack);
+    }
+    private GradientDrawable outlinedChip() {
+        GradientDrawable d = rounded(UiKit.surface(), 999);
+        d.setStroke(Math.max(1, dd(1)), UiKit.line()); return d;
+    }
+    private List<String> emojiSource(YuelRepo r) {
+        List<String> out = new ArrayList<>();
+        if (!emojiQuery.isEmpty()) {
+            for (int k = 1; k < EMOJI_POOL.length; k++) for (String e : EMOJI_POOL[k])
+                if (e.contains(emojiQuery) || emojiTag(e).contains(emojiQuery) || EMOJI_CATS[k].contains(emojiQuery))
+                    if (!out.contains(e)) out.add(e);
+            return out;
+        }
+        if (emojiTab == 0) return recentEmojis(r);
+        for (String e : EMOJI_POOL[emojiTab]) out.add(e);
+        return out;
+    }
+    /** 表情中文标签，让搜索框可按"笑/猫/爱心"等关键词真实检索 */
+    private String emojiTag(String e) {
+        switch (e) {
+            case "😀": case "😊": case "😄": return "笑脸 开心 微笑";
+            case "😂": case "🤪": case "😜": return "大笑 搞怪 笑哭";
+            case "🥰": case "😍": case "😻": case "😽": return "喜欢 可爱 爱心";
+            case "😎": return "酷 墨镜"; case "😭": case "🥺": return "哭 委屈";
+            case "👍": return "点赞 赞"; case "🎉": return "庆祝 礼花";
+            case "⭐": return "星星"; case "🔥": return "火 热门";
+            case "🐶": return "狗 萌宠"; case "🐱": return "猫 萌宠";
+            case "🐰": return "兔 萌宠"; case "🌸": case "🌷": return "花 可爱";
+            case "❤": case "💕": case "💗": case "💓": case "💞":
+            case "💝": case "💘": case "💟": case "❣": case "💌": return "爱心 喜欢";
+            case "👻": case "💀": case "👽": case "🤡": return "搞怪 鬼脸";
+            default: return "表情";
+        }
+    }
+    private List<String> recentEmojis(YuelRepo r) {
+        List<String> out = new ArrayList<>();
+        String v = r.setting("emoji_recent", "");
+        if (v.isEmpty()) return out;
+        for (String e : v.split(",")) if (!e.isEmpty() && !out.contains(e) && out.size() < 24) out.add(e);
+        return out;
+    }
+    private void pushRecent(YuelRepo r, String e) {
+        List<String> l = new ArrayList<>(); l.add(e);
+        for (String x : recentEmojis(r)) if (!l.contains(x) && l.size() < 24) l.add(x);
+        StringBuilder sb = new StringBuilder();
+        for (String x : l) { if (sb.length() > 0) sb.append(','); sb.append(x); }
+        r.setSetting("emoji_recent", sb.toString());
+    }
+    private void emojiManage() {
+        final YuelRepo r = YuelRepo.get(this);
+        int n = recentEmojis(r).size();
+        boolean added = "1".equals(r.setting("emoji_pet", "0"));
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("管理表情")
+            .setMessage("最近使用 " + n + " 个 · 萌宠系列" + (added ? "已添加" : "未添加"))
+            .setItems(new String[]{"清空最近使用", added ? "移除萌宠系列" : "添加萌宠系列"},
+                new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        if (w == 0) { r.setSetting("emoji_recent", ""); toast("已清空最近使用"); }
+                        else {
+                            boolean a = !"1".equals(r.setting("emoji_pet", "0"));
+                            r.setSetting("emoji_pet", a ? "1" : "0");
+                            toast(a ? "萌宠系列已添加" : "已移除萌宠系列");
+                        }
+                        render();
+                    }
+                }).setNegativeButton("取消", null).show();
     }
 
     // ---------- 会员中心：深色会员卡 + 权益网格 + 真实续费账本（对应图4） ----------

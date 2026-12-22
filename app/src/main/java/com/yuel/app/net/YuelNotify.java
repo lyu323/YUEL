@@ -19,6 +19,8 @@ public final class YuelNotify {
 
     public static void show(Context c, String convId, String name, String text) {
         try {
+            // 设置页「消息通知」开关真实生效；关闭时消息仍照常落库，只是不弹通知
+            if ("0".equals(com.yuel.app.data.YuelDb.get(c).setting("notify", "1"))) return;
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

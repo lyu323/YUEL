@@ -45,7 +45,11 @@ public final class YuShield {
                 + "\n2.5.0 扫码取景遮罩/扫描线/点按对焦、钱包渐变余额卡/筛选流水/账单复制"
                 + "\n渲染兜底 guardUi 已接入扫码与钱包重绘路径"
                 + "\n2.6.0 真实文件系统（本地目录/MediaStore/StatFs）、相册与收藏分类、会员权益账本"
-                + "\n蓝牙异步写队列与 MAC 绑定、位图降采样兜底 guardBitmap、聊天气泡长链接修复", safe);
+                + "\n蓝牙异步写队列与 MAC 绑定、位图降采样兜底 guardBitmap、聊天气泡长链接修复"
+                + "\n2.7.0 抽屉个人区精简（删状态胶囊/关闭X/二维码/标签 chips）、功能列表白卡化"
+                + "\n表情页搜索/分类/4 列格子/萌宠系列，最近使用与系列真实落 settings"
+                + "\n设置页个人卡/分组卡/消息通知真实开关/StatFs 存储用量/退出登录清栈"
+                + "\nYEC 自检新增护栏空输入与安全执行不变量，guardUi 覆盖抽屉与设置重绘", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;

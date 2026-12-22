@@ -36,7 +36,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** YUEL 2.6.0 真实文件系统（对应图3）：本地接收目录 + MediaStore 媒体索引 →
+/** YUEL 2.7.0 真实文件系统（对应图3）：本地接收目录 + MediaStore 媒体索引 →
  *  分类筛选 / 分组卡 / 文件明细 / 发送到会话 / 本地存储用量，全部来自真实数据。 */
 public final class FilesActivity extends AppCompatActivity implements YuelBus.Listener {
     private static final String[] KINDS = {"全部", "图片", "视频", "文档", "音频", "其他"};
