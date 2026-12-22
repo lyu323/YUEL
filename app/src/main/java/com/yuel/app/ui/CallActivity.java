@@ -170,7 +170,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         if (avatarText != null) avatarText.setVisibility(voice ? View.VISIBLE : View.GONE);
         if (remote != null) remote.setVisibility(voice ? View.GONE : View.VISIBLE);
         // 3.10.0 微信式：视频通话显示本端摄像头小窗；共享屏幕时本端不采集摄像头，小窗隐藏
-        if (local != null) local.setVisibility(voice || YuelCall.K_SCREEN.equals(kind)
+        if (local != null) local.setVisibility(voice || YuelCall.K_SCREEN.equals(k)
                 ? View.GONE : View.VISIBLE);
         refreshWaiting();
     }
