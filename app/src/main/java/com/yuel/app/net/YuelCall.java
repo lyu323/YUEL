@@ -58,6 +58,8 @@ public final class YuelCall {
     private volatile boolean incoming = false, active = false, muted = false;
     private volatile long startTs = 0, framesIn = 0, framesOut = 0, bytesIn = 0, bytesOut = 0;
     private volatile long frameSeq = 1;
+    private volatile long signalsIn = 0, signalsOut = 0, ringBacks = 0;
+    private volatile boolean ringReceived = false;
     private volatile long inviteTs = 0, lastInviteTs = 0;
     private volatile int inviteRetry = 0;
     private volatile String lastInviteId = "";
@@ -71,6 +73,8 @@ public final class YuelCall {
                 reset();
                 return;
             }
+            // 3.5.0：收到对端 ring 回执即停止无脑重发，改显示"对方已响铃"
+            if (ringReceived) { main.postDelayed(this, INVITE_RETRY_MS); return; }
             inviteRetry++;
             signal("invite");
             lastInviteTs = System.currentTimeMillis();
@@ -141,6 +145,7 @@ public final class YuelCall {
             j.put("name", YuelRepo.get(c).selfName()); j.put("kind", kind);
             YecProtocol.sign(j);
             String packet = j.toString();
+            signalsOut++;
             YuelTransport.get().send(packet);
             // 3.3.0：除广播外再向已学到的真实对端 IP 定向单播一次，规避 AP 隔离丢弃广播
             String targetIp = !peerIp.isEmpty() && !peerIp.startsWith("bt:") ? peerIp : findIp(to);
@@ -159,19 +164,38 @@ public final class YuelCall {
             }
         });
     }
+    /** 3.5.0 只信活跃心跳：旧 peers 行里的过期 IP 会让 invite/媒体帧打到不存在的地址 */
     private String findIp(String peer) {
-        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers())
-            if (p.id.equals(peer)) return p.ip;
+        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).activePeers())
+            if (p.id.equals(peer) && p.ip != null && !p.ip.startsWith("bt:")) return p.ip;
         return "";
     }
+    /** 会话里的 peer_id 是重装/切账号前的旧 id 时，按名字找当前在线的真实对端 */
+    private com.yuel.app.data.YuelModels.Peer livePeer(String peer, String name) {
+        java.util.List<com.yuel.app.data.YuelModels.Peer> ps = YuelRepo.get(c).activePeers();
+        for (com.yuel.app.data.YuelModels.Peer p : ps)
+            if (p.id.equals(peer)) return p;
+        if (name != null && !name.isEmpty())
+            for (com.yuel.app.data.YuelModels.Peer p : ps)
+                if (name.equals(p.name)) return p;
+        for (com.yuel.app.data.YuelModels.Peer p : ps)
+            if (p.ip != null && !p.ip.isEmpty() && !p.ip.startsWith("bt:")) return p;
+        return null;
+    }
     /** 发起通话：带真实对端 IP 校验，IP 不可达直接给出边界说明而不是假装打通 */
-    public String invite(Context ctx, String peer, String k) {
+    public String invite(Context ctx, String peer, String k) { return invite(ctx, peer, k, ""); }
+    /** 3.5.0 增加会话名兜底：conv.peer_id 可能指向旧账号 id，改为按当前心跳选真实对端 */
+    public String invite(Context ctx, String peer, String k, String peerName) {
         attach(ctx);
         if (active || "incoming".equals(state)) return "已在通话中";
-        String ip = findIp(peer);
-        if (ip.isEmpty() || ip.startsWith("bt:")) return "对端不在线或只有蓝牙链路，无法建立实时通话";
+        YuelRepo.get(ctx).refreshDiscovery();
+        com.yuel.app.data.YuelModels.Peer lp = livePeer(peer, peerName);
+        if (lp == null || lp.ip == null || lp.ip.isEmpty() || lp.ip.startsWith("bt:"))
+            return "对端不在线或只有蓝牙链路，无法建立实时通话";
+        String ip = lp.ip;
         callId = "c_" + YuelDb.newId();
-        peerId = peer; peerIp = ip; kind = k; caller = YuelRepo.get(c).selfName();
+        peerId = lp.id; peerIp = ip; kind = k; caller = YuelRepo.get(c).selfName();
+        ringReceived = false;
         incoming = false; active = false; startTs = 0;
         inviteTs = System.currentTimeMillis(); lastInviteTs = inviteTs; inviteRetry = 0;
         signal("invite");
@@ -240,12 +264,14 @@ public final class YuelCall {
     public void onSignal(JSONObject j, final String ip) {
         attach(YuelRepo.appContext());
         if (c == null) return;
+        signalsIn++;
         String action = j.optString("action", ""), id = j.optString("id", "");
         String from = j.optString("from", "");
         if ("invite".equals(action)) {
-            // 3.3.0 放宽定向校验：老版本/广播发现不带 to 时也能收到来电
+            // 3.5.0 不再用 to 过滤：conv.peer_id 常是重装/切账号前的旧 id，
+            // 严格比较会把真实的 invite 静默丢弃（聊天消息不带 to 所以一直正常）。
+            // onPacket 已丢弃本机回环，广播 invite 由本机的状态机决定是否接听。
             String to = j.optString("to", "");
-            if (!to.isEmpty() && !to.equals(YuelRepo.get(c).selfId())) return;
             // 主叫每 1.5s 重发一次邀请；同 callId 只响一次铃，避免通知与铃声反复重建
             if (lastInviteId.equals(id) && "incoming".equals(state)) return;
             if (active || "incoming".equals(state)) { signalTo("busy", from, id); return; }
@@ -253,6 +279,8 @@ public final class YuelCall {
             String effIp = ip == null ? "" : ip;
             if (effIp.isEmpty() || effIp.startsWith("bt:")) effIp = findIp(from);
             peerIp = effIp;
+            // 回执：主叫据此知道 invite 真正到了对端，停重发并提示"对方已响铃"
+            signalTo("ring", from, id);
             kind = j.optString("kind", K_VOICE); caller = j.optString("name", "YUEL 用户");
             incoming = true; active = false;
             setState("incoming", caller + " 来电");
@@ -267,6 +295,12 @@ public final class YuelCall {
             } catch (Throwable ignored) {}
             stopRingTimeout();
             main.postDelayed(ringTimeout, INVITE_TIMEOUT_MS);
+            return;
+        }
+        if ("ring".equals(action) && "inviting".equals(state) && id.equals(callId)) {
+            ringReceived = true; ringBacks++;
+            if (ip != null && !ip.isEmpty() && !ip.startsWith("bt:")) peerIp = ip;
+            setState("inviting", "对方已响铃，等待接听");
             return;
         }
         if (id.isEmpty() || !id.equals(callId)) return;
@@ -502,7 +536,8 @@ public final class YuelCall {
     }
     public String status() {
         return stateLabel(state) + (active ? " · " + (elapsedMs() / 1000) + "s" : "")
-                + ("inviting".equals(state) ? " · 已重呼 " + inviteRetry + " 次" : "")
+                + ("inviting".equals(state) ? (ringReceived ? " · 对方已响铃" : " · 已重呼 " + inviteRetry + " 次") : "")
+                + " · 信令 " + signalsOut + "/" + signalsIn + " · 回执 " + ringBacks
                 + " · 帧 " + framesOut + "/" + framesIn + " · 媒体 " + bytesOut + "/" + bytesIn + "B"
                 + " · YEC 帧加密 " + YecCrypto.framesSealed() + "/" + YecCrypto.framesOpened();
     }
@@ -519,6 +554,7 @@ public final class YuelCall {
     public static boolean selfTest() {
         return MEDIA_PORT == 19879 && RATE == 16000 && AUDIO_BUF == 640
                 && K_VOICE.equals("voice") && K_VIDEO.equals("video") && K_SCREEN.equals("screen")
-                && get().status().contains("帧");
+                && get().status().contains("帧") && get().status().contains("信令")
+                && INVITE_TIMEOUT_MS == 30000L && INVITE_RETRY_MS == 1500L;
     }
 }

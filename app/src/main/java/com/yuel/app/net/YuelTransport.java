@@ -176,7 +176,15 @@ public final class YuelTransport {
         // 2.9.0：加子网定向广播。部分路由器/AP 会丢弃 255.255.255.255，但放行 x.x.x.255
         String subnet = subnetBroadcast();
         if (subnet != null) ips.add(subnet);
-        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers()) ips.add(p.ip);
+        // 3.5.0：优先活跃对端（心跳窗口内、同名去重），再补历史对端 IP 兜底，
+        // 避免因旧 IP 或旧账号 id 把包打向不存在的地址
+        java.util.Set<String> seenNames = new java.util.HashSet<>();
+        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().activePeers()) {
+            if (p.ip != null) ips.add(p.ip);
+            if (p.name != null) seenNames.add(p.name);
+        }
+        for (com.yuel.app.data.YuelModels.Peer p : YuelRepo.get(c).db().peers())
+            if (p.ip != null && (p.name == null || !seenNames.contains(p.name))) ips.add(p.ip);
         for (String ip : ips) {
             if (ip == null || ip.startsWith("bt:")) continue; // bt: 由下方全链路发送覆盖，避免重复
             sendTo(json, ip);
@@ -277,7 +285,7 @@ public final class YuelTransport {
     public int mediaSent() { return mediaSent; }
 
     public String status() {
-        return "YuelTransport/3.4.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
+        return "YuelTransport/3.5.0 · UDP " + UDP_PORT + "(" + udpState + ") / TCP " + TCP_PORT + "(" + tcpState + ")"
                 + " · 发 " + sent + " 包(" + bytesSent + "B) / 收 " + received + " 包(" + bytesReceived + "B)"
                 + " · ack " + acksSent + "/" + acksReceived
                 + " · " + YuelBt.get().status()

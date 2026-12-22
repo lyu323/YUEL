@@ -26,7 +26,6 @@ import com.yuel.app.data.YuelBus;
 import com.yuel.app.data.YuelModels;
 import com.yuel.app.data.YuelRepo;
 import com.yuel.app.net.YuelQr;
-import com.yuel.app.net.YuelTransport;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -56,7 +55,11 @@ public final class AddFriendActivity extends AppCompatActivity implements YuelBu
         ImageView more = new ImageView(this); more.setImageResource(R.drawable.ic_more);
         more.setLayoutParams(new LinearLayout.LayoutParams(dd(22), dd(22)));
         more.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { YuelTransport.get().sendHello(true, null); toast("已广播发现包"); }
+            @Override public void onClick(View v) {
+                int n = YuelRepo.get(AddFriendActivity.this).refreshDiscovery();
+                toast(n > 0 ? "已刷新发现，清除 " + n + " 条过期设备" : "已刷新局域网发现");
+                render();
+            }
         });
         top.addView(more);
         root.addView(top, new LinearLayout.LayoutParams(-1, -2));
@@ -119,11 +122,25 @@ public final class AddFriendActivity extends AppCompatActivity implements YuelBu
     private void draw() {
         box.removeAllViews();
         final YuelRepo r = YuelRepo.get(this);
-        // 推荐好友：真实局域网发现
+        // 3.5.0 推荐好友：只取心跳窗口内的活跃对端并同名去重，
+        // 两台设备看到同一份在线列表，不再各自显示重装前的旧 IP 条目
         LinearLayout rec = card();
-        rec.addView(UiKit.text(this, "推荐好友", 15, UiKit.text(), true));
+        LinearLayout recHead = new LinearLayout(this); recHead.setOrientation(LinearLayout.HORIZONTAL);
+        recHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView recTitle = UiKit.text(this, "推荐好友", 15, UiKit.text(), true);
+        recTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        recHead.addView(recTitle);
+        TextView refresh = UiKit.text(this, "刷新 ↻", 12, UiKit.brand(), true);
+        refresh.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int n = r.refreshDiscovery(); render();
+                toast(n > 0 ? "已清除 " + n + " 条过期设备" : "已重新广播发现包");
+            }
+        });
+        recHead.addView(refresh);
+        rec.addView(recHead);
         rec.addView(UiKit.gap(this, 6));
-        final List<YuelModels.Peer> ps = r.db().peers();
+        final List<YuelModels.Peer> ps = r.activePeers();
         int[] cs = {0xFF5B9BFF, 0xFF9B6BFF, 0xFF20C88A, 0xFFFFA72B, 0xFF4C9BFF};
         for (int i = 0; i < ps.size(); i++) {
             final YuelModels.Peer p = ps.get(i);
@@ -135,8 +152,9 @@ public final class AddFriendActivity extends AppCompatActivity implements YuelBu
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
             mp.leftMargin = dd(12); mid.setLayoutParams(mp);
             mid.addView(UiKit.text(this, p.name == null ? p.id : p.name, 15, UiKit.text(), true));
-            mid.addView(UiKit.text(this, p.ip != null && p.ip.startsWith("bt:")
-                    ? "蓝牙可达 · " + p.id : "局域网已发现 · " + p.ip, 11, UiKit.sub(), false));
+            mid.addView(UiKit.text(this, (p.ip != null && p.ip.startsWith("bt:")
+                    ? "蓝牙可达 · " : "在线 · ") + (p.ip == null ? p.id : p.ip)
+                    + " · " + (System.currentTimeMillis() - p.lastSeen) / 1000L + "秒前心跳", 11, UiKit.sub(), false));
             row.addView(mid);
             TextView add = addPill();
             add.setOnClickListener(new View.OnClickListener() {
@@ -219,7 +237,7 @@ public final class AddFriendActivity extends AppCompatActivity implements YuelBu
                 new String[]{"%" + q + "%", "%" + q + "%"});
         try { while (cu.moveToNext()) { names.add(cu.getString(1)); subs.add("本机联系人 · " + cu.getString(0)); } }
         finally { cu.close(); }
-        for (YuelModels.Peer p : r.db().peers())
+        for (YuelModels.Peer p : r.activePeers())
             if (p.name != null && p.name.contains(q)) { names.add(p.name); subs.add("局域网发现 · " + p.ip); }
         if (names.isEmpty()) {
             new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("未找到匹配")

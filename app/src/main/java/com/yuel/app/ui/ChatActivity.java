@@ -364,7 +364,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         YuelModels.Conv cv = r.conv(convId);
         String peer = cv == null || cv.peerId == null ? "" : cv.peerId;
         if (peer.isEmpty() || peer.startsWith("u_")) { toast("当前会话没有可直接呼叫的局域网对端"); return; }
-        String err = com.yuel.app.net.YuelCall.get().invite(this, peer, kind);
+        String err = com.yuel.app.net.YuelCall.get().invite(this, peer, kind,
+                cv == null || cv.name == null ? "" : cv.name);
         if (!err.isEmpty()) { toast(err); return; }
         Intent i = new Intent(this, CallActivity.class);
         i.putExtra("mode", "outgoing"); i.putExtra("kind", kind);

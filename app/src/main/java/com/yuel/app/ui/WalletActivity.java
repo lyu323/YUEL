@@ -506,8 +506,11 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
         int n = Math.min(6, ps.size());
         for (int i = 0; i < n; i++) {
             final YuelModels.Purse p = ps.get(i);
-            String st = com.yuel.app.data.YuelDb.P_PENDING.equals(p.state) ? "待领取"
-                    : com.yuel.app.data.YuelDb.P_CLAIMED.equals(p.state) ? "已领取"
+            boolean pin = "in".equals(p.direction);
+            String st = com.yuel.app.data.YuelDb.P_PENDING.equals(p.state)
+                    ? (pin ? "未收款" : "等待对方领取")
+                    : com.yuel.app.data.YuelDb.P_CLAIMED.equals(p.state)
+                    ? (pin ? "已收款" : "已被接收")
                     : com.yuel.app.data.YuelDb.P_REFUNDED.equals(p.state) ? "已退还" : "已过期";
             LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dd(8), 0, dd(8));
@@ -526,7 +529,7 @@ public final class WalletActivity extends AppCompatActivity implements YuelBus.L
                     @Override public void onClick(View v) {
                         if ("in".equals(p.direction)) {
                             boolean ok = YuelRepo.get(WalletActivity.this).claimTransfer(p.tid);
-                            toast(ok ? "领取成功，已到账" : "已过期或状态已变化");
+                            toast(ok ? "领取成功，已收款并回送对方" : "已过期或状态已变化");
                         } else {
                             boolean ok = YuelRepo.get(WalletActivity.this).cancelTransfer(p.tid);
                             toast(ok ? "已撤回并退还" : "状态已变化");

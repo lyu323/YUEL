@@ -110,6 +110,11 @@ public final class YuShield {
                 + "resendPacket 只作用于 packet 非空且 local=0 的真实网络消息；补发 SQL 排除 local=1\n"
                 + "转账/红包卡片对齐参考图：橙金气泡 + 圆环勾 + 已被接收/已收款 + 类型标签\n"
                 + "DB v9 迁移清理历史误发的充值通知，控制包与账本通知不再互相污染", safe);
+        r.add("发现与通话路由守护", "3.5.0 peers 活跃窗口 30s + 同名去重，两端「推荐好友」一致\n"
+                + "DB v10 清理 60s 无心跳的僵尸对端；发送只优先活跃 IP，旧 IP 仅兜底\n"
+                + "通话 invite 按当前心跳/会话名选真实对端，不再用 to 严格比对旧 selfId\n"
+                + "ring 回执让主叫显示「对方已响铃」并停止无脑重发；信令收发计数进入链路详情\n"
+                + "转账卡片宽橙金气泡：未收款 / 已被接收 / 已收款 三态由 claim 控制包闭环", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -117,7 +122,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 20
+        return SIGNATURE.contains("1.0.0") && r.size() >= 21
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

@@ -14,7 +14,7 @@ import java.util.UUID;
 public final class YuelDb extends SQLiteOpenHelper {
     private static final String PURSE_SQL = "CREATE TABLE purses(tid TEXT PRIMARY KEY, direction TEXT, amt REAL, note TEXT, gift INTEGER, peer TEXT, conv TEXT, mid TEXT, ts INTEGER, expire INTEGER, state TEXT, claim_ts INTEGER)";
     public static final String NAME = "yuel.db";
-    public static final int VER = 9;
+    public static final int VER = 10;
     private static YuelDb I;
 
     public static synchronized YuelDb get(Context c) {
@@ -75,6 +75,13 @@ public final class YuelDb extends SQLiteOpenHelper {
         }
         if (a < 7) {
             d.execSQL("CREATE TABLE IF NOT EXISTS " + PURSE_SQL.substring("CREATE TABLE ".length()));
+        }
+        if (a < 10) {
+            // 3.5.0：长期累积的过时对端（重装/切账号/IP 变更后旧 id 不再上报）会让
+            // 加好友页在不同设备上显示不同列表，也会让通话 invite 打到过期 IP / 过期 selfId。
+            // 迁移时清掉 60 秒无心跳且未被任何会话引用的僵尸行。
+            d.execSQL("DELETE FROM peers WHERE last_seen < " + (System.currentTimeMillis() - 60000L)
+                    + " AND id NOT IN (SELECT COALESCE(peer_id,'') FROM conversations)");
         }
         if (a < 9) {
             // 3.4.0：本地账本通知与真实网络消息分列。此前 insertLocalMessage 落 mine=1/delivered=0，
@@ -490,6 +497,37 @@ public final class YuelDb extends SQLiteOpenHelper {
         for (YuelModels.Account x : a) if (x.active == 1) return x;
         return a.isEmpty() ? null : a.get(0);
     }
+    /** 3.5.0 统一发现视图：只取心跳窗口内的活跃对端，同名只保留最新一条，
+     *  两台设备看到的「推荐好友」因此一致，通话定向 IP 也只会在真实在线对端里选。 */
+    public static final long PEER_WINDOW_MS = 30000L;
+    public synchronized List<YuelModels.Peer> activePeers() {
+        List<YuelModels.Peer> out = new ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        Cursor c = raw("SELECT id,name,ip,last_seen FROM peers WHERE last_seen>=? ORDER BY last_seen DESC",
+                new String[]{String.valueOf(System.currentTimeMillis() - PEER_WINDOW_MS)});
+        try {
+            while (c.moveToNext()) {
+                String name = c.getString(1);
+                if (name != null && !seen.add(name)) continue; // 同名去重（旧账号 id 已被更新的心跳顶掉）
+                YuelModels.Peer p = new YuelModels.Peer();
+                p.id=c.getString(0); p.name=name; p.ip=c.getString(2); p.lastSeen=c.getLong(3);
+                out.add(p);
+            }
+        } finally { c.close(); }
+        return out;
+    }
+    /** 手动刷新发现：清僵尸行 + 立即重发 HELLO，让两端列表快速收敛 */
+    public synchronized int prunePeers() {
+        long cut = System.currentTimeMillis() - PEER_WINDOW_MS * 2;
+        android.database.Cursor c = raw("SELECT COUNT(*) FROM peers WHERE last_seen<?"
+                + " AND id NOT IN (SELECT COALESCE(peer_id,'') FROM conversations)",
+                new String[]{String.valueOf(cut)});
+        int n = 0; try { if (c.moveToFirst()) n = c.getInt(0); } finally { c.close(); }
+        if (n > 0) exec("DELETE FROM peers WHERE last_seen<?"
+                + " AND id NOT IN (SELECT COALESCE(peer_id,'') FROM conversations)", cut);
+        return n;
+    }
+
     public synchronized List<YuelModels.Peer> peers() {
         List<YuelModels.Peer> out = new ArrayList<>();
         Cursor c = raw("SELECT id,name,ip,last_seen FROM peers ORDER BY last_seen DESC", null);

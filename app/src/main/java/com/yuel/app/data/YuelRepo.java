@@ -373,7 +373,7 @@ public final class YuelRepo {
         if (p != null && "out".equals(p.direction)) {
             if ("claim".equals(action) && db.setPurseState(tid, YuelDb.P_CLAIMED)) {
                 insertLocalMessage(findOrCreateConv("u_wallet", "收付款记录", 0),
-                        "对方已领取" + (p.gift == 1 ? "红包" : "转账") + " ¥" + amt, 0);
+                        "已领取 · 对方" + (p.gift == 1 ? "红包" : "转账") + " ¥" + amt + "（已回送）", 0);
             } else if ("expire".equals(action)) {
                 db.setPurseState(tid, YuelDb.P_REFUNDED);
             }
@@ -452,6 +452,15 @@ public final class YuelRepo {
             if (cu.moveToFirst()) addFavorite("msg", msgId, cu.getString(0), cu.getString(1));
         } finally { cu.close(); }
     }
+
+    /** 3.5.0 刷新局域网发现：清僵尸对端 → 立即 HELLO → 通知页面重绘 */
+    public int refreshDiscovery() {
+        int n = db.prunePeers();
+        try { YuelTransport.get().wake(); } catch (Throwable ignored) {}
+        YuelBus.get().post("peer");
+        return n;
+    }
+    public java.util.List<YuelModels.Peer> activePeers() { return db.activePeers(); }
 
     /** 网络收包统一入口（UDP / TCP / 蓝牙线程共用），自带对端 IP 自愈与 ack。 */
     public void onPacket(String json, String ip) {
@@ -637,6 +646,7 @@ public final class YuelRepo {
                 + "） · 账本 " + walletCount() + " 笔 · 余额 ¥"
                 + String.format(java.util.Locale.CHINA, "%.2f", balance())
                 + " · 通话 " + com.yuel.app.net.YuelCall.get().status()
+                + " · 活跃对端 " + db.activePeers().size() + " 台"
                 + " · 来电守护 " + (com.yuel.app.net.YuelService.up() ? "前台服务在线" : "前台服务未启动")
                 + " · 加密覆盖 " + YecCrypto.coverage();
     }
