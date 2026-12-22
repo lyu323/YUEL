@@ -34,7 +34,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     private static final int REQ_PERM = 91, REQ_SCREEN = 96;
     private TextView title, status, timer, muteBtn, speakerBtn, cameraBtn, shareBtn, detail;
     private ImageView remote;
-    private TextView avatarText;
+    private TextView avatarText, waiting;
     private TextureView local;
     private LinearLayout controls;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -87,12 +87,19 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         rb.setCornerRadius(UiKit.dp(this, 16)); remote.setBackground(rb);
         remote.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         host.addView(remote);
-        root.addView(host);
+        // 3.10.0 不再是一块纯黑：没收到画面时明确提示状态与排查方向
+        waiting = UiKit.text(this, "", 13, 0xFF9FB4D8, false);
+        waiting.setGravity(Gravity.CENTER);
+        waiting.setPadding(UiKit.dp(this, 20), UiKit.dp(this, 12), UiKit.dp(this, 20), UiKit.dp(this, 12));
+        FrameLayout.LayoutParams wp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        waiting.setLayoutParams(wp); host.addView(waiting);
 
-        // 本地小窗：TextureView 提供真实 SurfaceTexture 给摄像头
+        // 本地小窗：像 QQ/微信一样浮在远端画面右下角，TextureView 提供真实 SurfaceTexture 给摄像头
         local = new TextureView(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UiKit.dp(this, 96), UiKit.dp(this, 128));
-        lp.gravity = Gravity.END; local.setLayoutParams(lp);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                UiKit.dp(this, 96), UiKit.dp(this, 128), Gravity.END | Gravity.BOTTOM);
+        lp.rightMargin = UiKit.dp(this, 10); lp.bottomMargin = UiKit.dp(this, 10);
+        local.setLayoutParams(lp);
         local.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
                 if (YuelCall.get().active() && YuelCall.K_VIDEO.equals(YuelCall.get().kind()))
@@ -102,7 +109,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture s) { return true; }
             @Override public void onSurfaceTextureUpdated(SurfaceTexture s) {}
         });
-        root.addView(local);
+        host.addView(local);
+        root.addView(host);
         applyMediaMode(kind);
 
         status = UiKit.text(this, "", 12, 0xFF9FB4D8, false);
@@ -161,7 +169,21 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         boolean voice = YuelCall.K_VOICE.equals(k);
         if (avatarText != null) avatarText.setVisibility(voice ? View.VISIBLE : View.GONE);
         if (remote != null) remote.setVisibility(voice ? View.GONE : View.VISIBLE);
-        if (local != null) local.setVisibility(voice ? View.GONE : View.VISIBLE);
+        // 3.10.0 微信式：视频通话显示本端摄像头小窗；共享屏幕时本端不采集摄像头，小窗隐藏
+        if (local != null) local.setVisibility(voice || YuelCall.K_SCREEN.equals(kind)
+                ? View.GONE : View.VISIBLE);
+        refreshWaiting();
+    }
+    /** 3.10.0 未收到远端画面时给出真实原因，不再让用户对着黑框猜 */
+    private void refreshWaiting() {
+        if (waiting == null) return;
+        boolean voice = YuelCall.K_VOICE.equals(YuelCall.get().kind());
+        if (voice) { waiting.setVisibility(View.GONE); return; }
+        if (remote != null && remote.getDrawable() != null) { waiting.setVisibility(View.GONE); return; }
+        waiting.setVisibility(View.VISIBLE);
+        waiting.setText(YuelCall.K_SCREEN.equals(YuelCall.get().kind())
+                ? "等待对方共享屏幕…\n对方需在系统弹窗中允许屏幕采集"
+                : "等待对方画面…\n双方需在同一 WiFi，且已允许相机权限");
     }
     private String kindLabel(String k) {
         return YuelCall.K_SCREEN.equals(k) ? "共享屏幕" : YuelCall.K_VIDEO.equals(k) ? "视频通话" : "语音通话";
@@ -258,6 +280,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
                                 YuelCall.get().switchKind(YuelCall.K_SCREEN);
                                 YuelCall.get().startScreen(m.getMediaProjection(RESULT_OK, granted),
                                         w, hh, dm.densityDpi);
+                                applyMediaMode(YuelCall.K_SCREEN);
                                 status.setText("正在共享本机屏幕");
                             } catch (Throwable t) { status.setText("屏幕采集授权失败：" + t.getMessage()); }
                         } else h.postDelayed(this, 100L);
@@ -272,12 +295,15 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             long s = call.elapsedMs() / 1000;
             timer.setText(call.active() ? String.format(java.util.Locale.CHINA, "%02d:%02d", s / 60, s % 60) : "");
             status.setText(call.status());
+            if (waiting != null && waiting.getVisibility() == View.VISIBLE) refreshWaiting();
             if (detailOpen) detail.setText(YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹");
             if ("noanswer".equals(call.state())) finish();
             h.postDelayed(this, 1000);
         }
     };
     @Override public void onCallState(String state, String info) {
+        // 3.10.0 对端中途切到共享屏幕/视频时，本端画面布局与小窗也要跟着变
+        applyMediaMode(YuelCall.get().kind());
         buildControls();
         if (info != null && !info.isEmpty()) status.setText(info);
         if ("ended".equals(state) || "busy".equals(state) || "noanswer".equals(state)) finish();
@@ -289,6 +315,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             if (avatarText != null) avatarText.setVisibility(View.GONE);
         }
         remote.setImageBitmap(bm);
+        if (waiting != null) waiting.setVisibility(View.GONE);
     }
     @Override protected void onDestroy() {
         h.removeCallbacks(tick);

@@ -138,6 +138,13 @@ public final class YuShield {
                 + "媒体文件优先活跃对端 + 未送达进补发队列，对端上线自动补发\n"
                 + "DB v12 安装级 yuel_id 稳定、accounts 对齐、HELLO 按昵称自愈旧会话 peer_id\n"
                 + "设置→通用「恢复默认外观」；本机账本会话引导与清空本地记录", safe);
+        r.add("双向画面守护", "3.10.0 帧序号从加密帧头 ByteBuffer 直接读取，不再用静态 lastFrameSeq，\n"
+                + "消除 UDP/TCP 两接收线程并发覆盖导致画面帧被误判重复而整帧丢弃（声音通、画面黑）\n"
+                + "画面帧带 YVIM 魔数，接收侧据魔数而非单字节 tag 判定，兼容旧帧\n"
+                + "解除 60KB 整帧丢弃：超 150KB 自动降采样到 360 宽重压，共享屏幕大画面不再发不出去\n"
+                + "去重窗口 512 并分批淘汰；status 暴露画面帧/音频帧/解码失败/超限丢弃\n"
+                + "微信式布局：本端摄像头小窗浮在远端画面右下角，共享屏幕时隐藏；\n"
+                + "未收到画面时显示真实原因提示；switchKind 真停/起摄像头，对端布局同步刷新", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -145,7 +152,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 25
+        return SIGNATURE.contains("1.0.0") && r.size() >= 26
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

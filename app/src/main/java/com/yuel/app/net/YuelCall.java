@@ -101,6 +101,9 @@ public final class YuelCall {
     private java.net.Socket mediaTcpSock;
     private java.io.DataOutputStream mediaTcpOut;
     private volatile long mediaTcpOk = 0, mediaTcpFail = 0, lastDeliveredSeq = -1;
+    private volatile long framesVideoIn = 0, framesAudioIn = 0, decodeFail = 0, frameDrop = 0;
+    /** 画面帧魔数：不再只靠 1 字节 tag 区分音频/画面，避免双通道并发错分 */
+    private static final byte[] IMG_MAGIC = {'Y', 'V', 'I', 'M'};
     private final Object tcpLock = new Object();
     private final java.util.Set<Long> frameSeen = java.util.Collections.synchronizedSet(
             new java.util.LinkedHashSet<Long>());
@@ -393,8 +396,25 @@ public final class YuelCall {
         try { if (recorder != null) { if (m) recorder.stop(); else recorder.startRecording(); } }
         catch (Throwable ignored) {}
     }
-    /** 通话中切换为共享屏幕/视频：通知对端更新画面类型 */
-    public void switchKind(String k) { kind = k; signal("switch"); }
+    /** 通话中切换为共享屏幕/视频：通知对端更新画面类型，并真实切换本端采集源 */
+    public void switchKind(String k) {
+        if (k == null || k.equals(kind)) return;
+        kind = k;
+        // 3.10.0：切到共享屏幕后摄像头仍在逐帧发旧画面，会污染对端屏幕画面；切回视频要重新开
+        if (!K_VIDEO.equals(k) && camera != null) {
+            final android.hardware.Camera old = camera;
+            camera = null;
+            if (camHandler != null) camHandler.post(new Runnable() {
+                @Override public void run() {
+                    try { old.setPreviewCallbackWithBuffer(null); old.stopPreview(); old.release(); }
+                    catch (Throwable ignored) {}
+                }
+            });
+        } else if (K_VIDEO.equals(k) && active && camera == null) {
+            startCamera(localTexture);
+        }
+        signal("switch");
+    }
 
     // ---------- 媒体通道 ----------
     private synchronized void startMedia() {
@@ -419,7 +439,7 @@ public final class YuelCall {
                             byte[] payload = YecCipher.openFrame(YecKeyVault.voipKey(),
                                     "broadcast", "yuel-lan", framed);
                             if (payload == null) { YecCrypto.frameRejected(); continue; }
-                            deliverFrame(p.getData()[0], YecCipher.lastFrameSeq(), payload);
+                            deliverFrame(p.getData()[0], seqOf(framed), payload);
                         } catch (Throwable ignored) {}
                     }
                 }
@@ -437,25 +457,43 @@ public final class YuelCall {
         stopMedia();
         startMedia();
     }
-    /** 3.9.0 UDP 与 TCP 媒体帧共用入口：按 YEC 帧序号去重，避免双通道同时到达造成音频重叠/杂音 */
+    /** 3.10.0 从加密帧头部直接读序号：YecCipher.lastFrameSeq() 是静态 volatile，
+     *  UDP 与 TCP 两个接收线程并发 openFrame 会互相覆盖，导致画面帧拿到音频帧的序号
+     *  被当成重复帧丢弃 —— 这正是「声音通了但画面全黑」的根因。 */
+    private static long seqOf(byte[] framed) {
+        if (framed == null || framed.length < 8) return -1;
+        try { return java.nio.ByteBuffer.wrap(framed, 0, 8).getLong(); }
+        catch (Throwable ignored) { return -1; }
+    }
+    private static boolean isImage(byte[] p) {
+        return p != null && p.length >= 4 && p[0] == IMG_MAGIC[0] && p[1] == IMG_MAGIC[1]
+                && p[2] == IMG_MAGIC[2] && p[3] == IMG_MAGIC[3];
+    }
+    /** UDP 与 TCP 媒体帧共用入口：按帧内序号去重，双通道同时到达不会重叠出杂音 */
     private void deliverFrame(byte tag, long seq, byte[] payload) {
+        if (payload == null) return;
         if (seq >= 0 && !frameSeen.add(seq)) return;
-        // 有界去重窗口：超过 256 个序号淘汰最早的一批，避免长通话内存无上限增长
-        if (frameSeen.size() > 256) synchronized (frameSeen) {
+        // 有界去重窗口：超过 512 个序号淘汰最早的一批，覆盖音频+画面混合帧率
+        if (frameSeen.size() > 512) synchronized (frameSeen) {
             java.util.Iterator<Long> it = frameSeen.iterator();
-            for (int i = 0; i < 64 && it.hasNext(); i++) { it.next(); it.remove(); }
+            for (int i = 0; i < 128 && it.hasNext(); i++) { it.next(); it.remove(); }
         }
         YecCrypto.frameOpened(); framesIn++;
-        if (tag == 0) {
-            if (track != null) track.write(payload, 0, payload.length);
-        } else {
-            final Bitmap bm = BitmapFactory.decodeByteArray(payload, 0, payload.length);
-            if (bm != null) main.post(new Runnable() {
+        boolean img = tag == 1 || isImage(payload);
+        int off = isImage(payload) ? IMG_MAGIC.length : 0;
+        if (img) {
+            final Bitmap bm = BitmapFactory.decodeByteArray(payload, off, payload.length - off);
+            if (bm == null) { decodeFail++; return; }
+            framesVideoIn++;
+            main.post(new Runnable() {
                 @Override public void run() {
                     Listener l = listener;
                     if (l != null) try { l.onRemoteFrame(bm); } catch (Throwable ignored) {}
                 }
             });
+        } else {
+            framesAudioIn++;
+            if (track != null) track.write(payload, 0, payload.length);
         }
         lastDeliveredSeq = seq;
     }
@@ -497,7 +535,7 @@ public final class YuelCall {
                 byte[] payload = YecCipher.openFrame(YecKeyVault.voipKey(),
                         "broadcast", "yuel-lan", framed);
                 if (payload == null) { YecCrypto.frameRejected(); continue; }
-                deliverFrame(tag, YecCipher.lastFrameSeq(), payload);
+                deliverFrame(tag, seqOf(framed), payload);
                 bytesIn += len;
             }
         } catch (Throwable ignored) {}
@@ -579,11 +617,34 @@ public final class YuelCall {
         } catch (Throwable ignored) {}
     }
     private void sendFrame(byte[] jpg) {
-        if (jpg == null || jpg.length > 60000) return;
+        if (jpg == null || jpg.length == 0) return;
         long now = System.currentTimeMillis();
         if (now - lastFrameSent < 90) return; // 约 10fps，避免拥塞
+        // 3.10.0：旧实现把 >60KB 的屏幕截图整帧丢弃，共享屏幕的大画面因此永远发不出去。
+        // 先降采样重压，仍超限才丢弃；TCP 帧上限 200000，留足余量。
+        byte[] body = jpg;
+        if (body.length > 150000) {
+            try {
+                android.graphics.Bitmap bm = BitmapFactory.decodeByteArray(body, 0, body.length);
+                if (bm != null) {
+                    float k = 360f / Math.max(1, bm.getWidth());
+                    android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(bm,
+                            Math.max(1, (int) (bm.getWidth() * k)),
+                            Math.max(1, (int) (bm.getHeight() * k)), true);
+                    ByteArrayOutputStream o = new ByteArrayOutputStream();
+                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 35, o);
+                    body = o.toByteArray();
+                    if (small != bm) small.recycle();
+                    bm.recycle();
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (body.length > 150000) { frameDrop++; return; }
+        byte[] tagged = new byte[IMG_MAGIC.length + body.length];
+        System.arraycopy(IMG_MAGIC, 0, tagged, 0, IMG_MAGIC.length);
+        System.arraycopy(body, 0, tagged, IMG_MAGIC.length, body.length);
         lastFrameSent = now; framesOut++;
-        sendDatagram((byte) 1, jpg, jpg.length);
+        sendDatagram((byte) 1, tagged, tagged.length);
     }
     private volatile long lastFrameSent = 0;
 
@@ -692,7 +753,9 @@ public final class YuelCall {
                 + " · 信令 " + signalsOut + "/" + signalsIn + " · 回执 " + ringBacks
                 + " · 帧 " + framesOut + "/" + framesIn + " · 媒体 " + bytesOut + "/" + bytesIn + "B"
                 + " · YEC 帧加密 " + YecCrypto.framesSealed() + "/" + YecCrypto.framesOpened()
-                + " · TCP媒体 " + mediaTcpOk + "/" + mediaTcpFail;
+                + " · TCP媒体 " + mediaTcpOk + "/" + mediaTcpFail
+                + " · 画面帧 " + framesVideoIn + "/音频帧 " + framesAudioIn
+                + " · 解码失败 " + decodeFail + " · 超限丢弃 " + frameDrop;
     }
     public static String stateLabel(String st) {
         if ("inviting".equals(st)) return "正在呼叫";
