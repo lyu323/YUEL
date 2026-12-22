@@ -133,7 +133,8 @@ public final class YuelTransport {
             if (running) try { Thread.sleep(1200L); } catch (InterruptedException ignored) {}
         }
     }
-    private volatile String callSigState = "未启动", callSigOk = 0L, callSigFail = 0L;
+    private volatile String callSigState = "未启动";
+    private volatile long callSigOk = 0L, callSigFail = 0L;
 
     /** 3.8.0 通话信令定向 TCP 投递：UDP 广播 + 活跃对端定向单播之外再走一条可靠连接 */
     public void sendCallSignal(String json, String targetIp) {
