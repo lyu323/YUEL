@@ -16,4 +16,5 @@
     <color name="bubble_peer">#FFFFFFFF</color>
     <color name="icon_bg">#FFE9EEF8</color>
     <color name="status_bar">#FFF4F6FA</color>
+    <color name="panel_bg">#FFF5F7FC</color>
 </resources>

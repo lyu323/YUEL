@@ -43,13 +43,22 @@
     </LinearLayout>
     <!-- 2.9.1：加号面板必须在输入栏「下方」（微信式），消息列表靠 weight 自动上推 -->
     <LinearLayout android:id="@+id/plus_panel" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:visibility="gone" android:background="@color/surface"
-        android:paddingTop="14dp" android:paddingBottom="10dp">
+        android:orientation="vertical" android:visibility="gone" android:background="@color/panel_bg"
+        android:paddingTop="10dp" android:paddingBottom="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="26dp"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:paddingLeft="18dp" android:paddingRight="14dp">
+            <TextView android:id="@+id/plus_header" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="更多功能" android:textColor="@color/text_sub"
+                android:textSize="12sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/plus_collapse" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="收起 ⌄" android:textColor="@color/brand" android:textSize="12sp"/>
+        </LinearLayout>
         <HorizontalScrollView android:id="@+id/plus_pager" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:scrollbars="none" android:overScrollMode="never"
             android:fillViewport="false"/>
         <LinearLayout android:id="@+id/plus_indicator" android:layout_width="match_parent"
             android:layout_height="12dp" android:orientation="horizontal" android:gravity="center"
-            android:layout_marginTop="10dp"/>
+            android:layout_marginTop="6dp"/>
     </LinearLayout>
 </LinearLayout>

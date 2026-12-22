@@ -623,6 +623,7 @@ public final class YuelRepo {
                 + "） · 账本 " + walletCount() + " 笔 · 余额 ¥"
                 + String.format(java.util.Locale.CHINA, "%.2f", balance())
                 + " · 通话 " + com.yuel.app.net.YuelCall.get().status()
+                + " · 来电守护 " + (com.yuel.app.net.YuelService.up() ? "前台服务在线" : "前台服务未启动")
                 + " · 加密覆盖 " + YecCrypto.coverage();
     }
 

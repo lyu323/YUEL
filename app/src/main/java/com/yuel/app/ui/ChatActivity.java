@@ -202,6 +202,13 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
     private static final int[] I1 = {R.drawable.ic_panel_album,R.drawable.ic_panel_camera,
             R.drawable.ic_panel_call,R.drawable.ic_panel_pin,R.drawable.ic_panel_hongbao,
             R.drawable.ic_panel_gift,R.drawable.ic_panel_transfer,R.drawable.ic_panel_file};
+    /** 3.3.0 每项独立渐变色，图标统一白色 tint，面板从黑白线稿升级为彩色卡片 */
+    private static final int[][] C1 = {
+        {0xFF4CA9FF,0xFF2D7DFF}, {0xFF5FD4C4,0xFF12A88F}, {0xFF5BD08A,0xFF07B35A}, {0xFFFFB35C,0xFFF08A24},
+        {0xFFFF7B72,0xFFE4483C}, {0xFFC08BFF,0xFF8A4FE8}, {0xFF5B9BFF,0xFF3A63D8}, {0xFF8FA6C8,0xFF5C7099}};
+    private static final int[][] C2 = {
+        {0xFF7E9BFF,0xFF4A63E8}, {0xFF53C7E8,0xFF1E8FC7}, {0xFF5BD08A,0xFF07B35A}, {0xFF4CA9FF,0xFF2D7DFF},
+        {0xFFFFC95C,0xFFEFA821}, {0xFFFF9BA8,0xFFE4607A}, {0xFFC08BFF,0xFF8A4FE8}, {0xFF9BACC4,0xFF657895}};
     private static final String[] P2 = {"视频通话","共享屏幕","收款码","扫一扫","收藏","名片","卡包","设置"};
     private static final int[] I2 = {R.drawable.ic_panel_video,R.drawable.ic_panel_cards,
             R.drawable.ic_panel_qr,R.drawable.ic_panel_scan,R.drawable.ic_panel_favorite,
@@ -213,8 +220,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         if (plusPanel == null || plusPager == null) return;
         pageWidth = getResources().getDisplayMetrics().widthPixels;
         LinearLayout pages = new LinearLayout(this); pages.setOrientation(LinearLayout.HORIZONTAL);
-        pages.addView(gridPage(P1, I1), new LinearLayout.LayoutParams(pageWidth, -2));
-        pages.addView(gridPage(P2, I2), new LinearLayout.LayoutParams(pageWidth, -2));
+        pages.addView(gridPage(P1, I1, C1), new LinearLayout.LayoutParams(pageWidth, -2));
+        pages.addView(gridPage(P2, I2, C2), new LinearLayout.LayoutParams(pageWidth, -2));
         plusPager.addView(pages);
         plusPager.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, android.view.MotionEvent e) {
@@ -229,42 +236,61 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             }
         });
         buildIndicator();
+        View collapse = findViewById(R.id.plus_collapse);
+        if (collapse != null) collapse.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closePlus(); }
+        });
+        // 3.3.0：键盘与面板互斥，避免图三那种"面板 + 数字键盘"上下挤占
+        input.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closePlus(); }
+        });
+        input.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) { if (hasFocus) closePlus(); }
+        });
     }
-    /** 两行四列，白色圆角卡 + 深色线性图标，行内竖分隔线，贴近参考图 */
-    private LinearLayout gridPage(final String[] names, final int[] icons) {
+    /** 3.3.0 两行四列彩色渐变卡片，无竖分隔线，点击有按压反馈 */
+    private LinearLayout gridPage(final String[] names, final int[] icons, final int[][] colors) {
         LinearLayout page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dd(10), dd(2), dd(10), dd(2));
+        page.setPadding(dd(12), dd(4), dd(12), dd(2));
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(dd(2), dd(5), dd(2), dd(5));
+            row.setPadding(0, dd(5), 0, dd(5));
             for (int c = 0; c < 4; c++) {
                 final int idx = r * 4 + c;
-                row.addView(panelGrid(names[idx], icons[idx], new View.OnClickListener() {
+                row.addView(panelGrid(names[idx], icons[idx], colors[idx], new View.OnClickListener() {
                     @Override public void onClick(View v) { attachAction(names[idx]); }
                 }));
-                if (c < 3) {
-                    View div = new View(this); div.setBackgroundColor(UiKit.line());
-                    row.addView(div, new LinearLayout.LayoutParams(Math.max(1, dd(1)), -1));
-                }
             }
             page.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         return page;
     }
-    private LinearLayout panelGrid(String label, int icon, View.OnClickListener l) {
+    private LinearLayout panelGrid(String label, int icon, int[] colors, View.OnClickListener l) {
         LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL);
-        v.setGravity(Gravity.CENTER); v.setPadding(dd(2), dd(9), dd(2), dd(9));
+        v.setGravity(Gravity.CENTER_HORIZONTAL); v.setPadding(dd(2), dd(4), dd(2), dd(4));
         v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER); card.setBackground(rnd(UiKit.surface(), 14));
-        card.setLayoutParams(new LinearLayout.LayoutParams(dd(58), dd(58)));
+        card.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
+        g.setCornerRadius(dd(17)); card.setBackground(g);
+        card.setLayoutParams(new LinearLayout.LayoutParams(dd(52), dd(52)));
         ImageView iv = new ImageView(this); iv.setImageResource(icon);
-        card.addView(iv, new LinearLayout.LayoutParams(dd(30), dd(30)));
+        iv.setColorFilter(0xFFFFFFFF); iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        card.addView(iv, new LinearLayout.LayoutParams(dd(27), dd(27)));
         v.addView(card);
-        TextView t = UiKit.text(this, label, 12, UiKit.text(), false);
+        TextView t = UiKit.text(this, label, 11, UiKit.text(), false);
         t.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
-        tp.topMargin = dd(7); t.setLayoutParams(tp); v.addView(t);
+        tp.topMargin = dd(5); t.setLayoutParams(tp); v.addView(t);
+        v.setClickable(true);
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View x, android.view.MotionEvent e) {
+                if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) x.setAlpha(0.65f);
+                else if (e.getAction() == android.view.MotionEvent.ACTION_UP
+                        || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) x.setAlpha(1f);
+                return false;
+            }
+        });
         v.setOnClickListener(l); return v;
     }
     private void buildIndicator() {
@@ -276,7 +302,8 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL);
             d.setColor(i == plusPage ? 0xFF7A8494 : 0xFFD7DCE4);
             dot.setBackground(d);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dd(6), dd(6));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                    i == plusPage ? dd(14) : dd(6), dd(6));
             p.leftMargin = dd(5); p.rightMargin = dd(5); dot.setLayoutParams(p);
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { goPlusPage(idx); }
@@ -290,6 +317,11 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
         plusPanel.setVisibility(View.VISIBLE); // 在输入栏下方展开，消息列表由 weight 自动上推
         goPlusPage(0);
         try { input.clearFocus(); } catch (Throwable ignored) {}
+        try {
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+        } catch (Throwable ignored) {}
         try { scroll.post(new Runnable() {
             @Override public void run() { scroll.fullScroll(View.FOCUS_DOWN); }
         }); } catch (Throwable ignored) {}
@@ -319,23 +351,12 @@ public class ChatActivity extends AppCompatActivity implements YuelBus.Listener 
             startActivity(i); return;
         }
         if ("扫一扫".equals(label)) { startActivity(new Intent(this, ScanActivity.class)); return; }
-        if ("收藏".equals(label)) { FeatureActivity.open(this, "favorite"); return; }
+        if ("收藏".equals(label)) { FeatureActivity.open(this, "favorites"); return; }
         if ("卡包".equals(label)) { FeatureActivity.open(this, "cards"); return; }
         if ("设置".equals(label)) { startActivity(new Intent(this, SettingsActivity.class)); return; }
         if ("视频通话".equals(label)) { startCall(com.yuel.app.net.YuelCall.K_VIDEO); return; }
         if ("语音通话".equals(label)) { startCall(com.yuel.app.net.YuelCall.K_VOICE); return; }
         if ("共享屏幕".equals(label)) { startCall(com.yuel.app.net.YuelCall.K_SCREEN); return; }
-    }
-    /** 通话能力边界说明，不假装实现了不存在的 VoIP */
-    private void callBoundary(String label) {
-        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(label)
-            .setMessage("当前版本没有 VoIP 信令与音视频引擎，用 YEC 加密消息链路承载会话。\n"
-                    + "可以发送真实录音/视频文件，或查看链路诊断确认双链路状态。")
-            .setPositiveButton("链路诊断", new android.content.DialogInterface.OnClickListener() {
-                @Override public void onClick(android.content.DialogInterface d, int w) {
-                    FeatureActivity.open(ChatActivity.this, "diagnostics");
-                }
-            }).setNegativeButton("关闭", null).show();
     }
     /** 发起真实局域网通话：校验对端可达 → UDP 邀请信令 → 全屏通话页（音频/摄像头/屏幕采集） */
     private void startCall(String kind) {

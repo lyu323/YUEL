@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
+import android.widget.FrameLayout;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.ImageView;
@@ -31,16 +32,17 @@ import com.yuel.app.net.YuelNotify;
 /** YUEL 3.0.0 通话页：语音 / 视频 / 共享屏幕，真实 UDP 媒体帧与系统采集权限。 */
 public final class CallActivity extends AppCompatActivity implements YuelCall.Listener {
     private static final int REQ_PERM = 91, REQ_SCREEN = 96;
-    private TextView title, status, timer, muteBtn, speakerBtn, cameraBtn, shareBtn;
+    private TextView title, status, timer, muteBtn, speakerBtn, cameraBtn, shareBtn, detail;
     private ImageView remote;
+    private TextView avatarText;
     private TextureView local;
     private LinearLayout controls;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private boolean speaker = false, outgoing = false;
+    private boolean speaker = false, outgoing = false, detailOpen = false;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        YuelNotify.clearCall(this);
+        YuelNotify.stopRing(this); // 全屏来电页已打开：停铃声但保留通知动作，切后台仍可接听
         YuelCall.get().setListener(this);
         String mode = getIntent().getStringExtra("mode");
         outgoing = !"incoming".equals(mode);
@@ -64,14 +66,28 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
         tp.topMargin = UiKit.dp(this, 6); timer.setLayoutParams(tp); root.addView(timer);
 
-        // 远端画面：视频/共享屏幕时填充满；语音通话时隐藏
+        // 3.3.0 媒体区：语音通话显示姓名圆头像（不再是一整块黑屏），视频/共享屏幕显示远端画面
+        FrameLayout host = new FrameLayout(this);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        hp.topMargin = UiKit.dp(this, 20); hp.bottomMargin = UiKit.dp(this, 14); host.setLayoutParams(hp);
+        avatarText = UiKit.text(this, "", 34, 0xFFFFFFFF, true);
+        avatarText.setGravity(Gravity.CENTER);
+        GradientDrawable av = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF3C72D9, 0xFF1C3358});
+        av.setShape(GradientDrawable.OVAL); avatarText.setBackground(av);
+        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(
+                UiKit.dp(this, 108), UiKit.dp(this, 108), Gravity.CENTER);
+        avatarText.setLayoutParams(ap);
+        String n = YuelCall.get().incoming() ? YuelCall.get().peerName() : YuelCall.get().peerNameSafe();
+        avatarText.setText(n.isEmpty() ? "Y" : n.substring(0, 1));
+        host.addView(avatarText);
         remote = new ImageView(this);
         remote.setScaleType(ImageView.ScaleType.FIT_CENTER);
         GradientDrawable rb = new GradientDrawable(); rb.setColor(0xFF0B1420);
         rb.setCornerRadius(UiKit.dp(this, 16)); remote.setBackground(rb);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        rp.topMargin = UiKit.dp(this, 20); rp.bottomMargin = UiKit.dp(this, 14); remote.setLayoutParams(rp);
-        root.addView(remote);
+        remote.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        host.addView(remote);
+        root.addView(host);
 
         // 本地小窗：TextureView 提供真实 SurfaceTexture 给摄像头
         local = new TextureView(this);
@@ -87,9 +103,24 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             @Override public void onSurfaceTextureUpdated(SurfaceTexture s) {}
         });
         root.addView(local);
+        applyMediaMode(kind);
 
         status = UiKit.text(this, "", 12, 0xFF9FB4D8, false);
         status.setGravity(Gravity.CENTER); root.addView(status);
+        // 3.3.0：诊断长串不再直接铺在通话页，点「链路详情」才展开
+        detail = UiKit.text(this, "链路详情 ›", 11, 0xFF7F96BE, false);
+        detail.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+        dlp.topMargin = UiKit.dp(this, 4); detail.setLayoutParams(dlp);
+        detail.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                detailOpen = !detailOpen;
+                detail.setText(detailOpen ? YuelRepo.get(CallActivity.this).status()
+                        + "\n点此收起 ‹" : "链路详情 ›");
+                detail.setGravity(detailOpen ? Gravity.START : Gravity.CENTER);
+            }
+        });
+        root.addView(detail);
 
         controls = new LinearLayout(this); controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
@@ -105,6 +136,13 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
                 @Override public void run() { requestScreen(); }
             }, 700);
     }
+    /** 语音显示头像，视频/共享屏幕显示画面；收到首帧时自动切到画面 */
+    private void applyMediaMode(String k) {
+        boolean voice = YuelCall.K_VOICE.equals(k);
+        if (avatarText != null) avatarText.setVisibility(voice ? View.VISIBLE : View.GONE);
+        if (remote != null) remote.setVisibility(voice ? View.GONE : View.VISIBLE);
+        if (local != null) local.setVisibility(voice ? View.GONE : View.VISIBLE);
+    }
     private String kindLabel(String k) {
         return YuelCall.K_SCREEN.equals(k) ? "共享屏幕" : YuelCall.K_VIDEO.equals(k) ? "视频通话" : "语音通话";
     }
@@ -116,13 +154,20 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     }
     private void buildControls() {
         controls.removeAllViews();
-        if (!YuelCall.get().active() && YuelCall.get().incoming()) {
-            controls.addView(btn("接听", 0xFF07C160, new View.OnClickListener() {
-                @Override public void onClick(View v) { YuelCall.get().accept(); buildControls(); }
-            }));
-            controls.addView(btn("拒绝", 0xFFE4483C, new View.OnClickListener() {
-                @Override public void onClick(View v) { YuelCall.get().reject(); finish(); }
-            }));
+        if (!YuelCall.get().active() && (YuelCall.get().incoming()
+                || "inviting".equals(YuelCall.get().state()))) {
+            if (YuelCall.get().incoming()) {
+                controls.addView(btn("接听", 0xFF07C160, new View.OnClickListener() {
+                    @Override public void onClick(View v) { YuelCall.get().accept(); buildControls(); }
+                }));
+                controls.addView(btn("拒绝", 0xFFE4483C, new View.OnClickListener() {
+                    @Override public void onClick(View v) { YuelCall.get().reject(); finish(); }
+                }));
+            } else {
+                controls.addView(btn("取消呼叫", 0xFFE4483C, new View.OnClickListener() {
+                    @Override public void onClick(View v) { YuelCall.get().hangup(); finish(); }
+                }));
+            }
             return;
         }
         muteBtn = btn("静音", 0xFF3A4C6B, new View.OnClickListener() {
@@ -186,15 +231,25 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             YuelCall call = YuelCall.get();
             long s = call.elapsedMs() / 1000;
             timer.setText(call.active() ? String.format(java.util.Locale.CHINA, "%02d:%02d", s / 60, s % 60) : "");
-            status.setText(call.status() + " · " + YuelRepo.get(CallActivity.this).status());
+            status.setText(call.status());
+            if (detailOpen) detail.setText(YuelRepo.get(CallActivity.this).status() + "\n点此收起 ‹");
+            if ("noanswer".equals(call.state())) finish();
             h.postDelayed(this, 1000);
         }
     };
     @Override public void onCallState(String state, String info) {
         buildControls();
-        if ("ended".equals(state) || "busy".equals(state)) finish();
+        if (info != null && !info.isEmpty()) status.setText(info);
+        if ("ended".equals(state) || "busy".equals(state) || "noanswer".equals(state)) finish();
     }
-    @Override public void onRemoteFrame(Bitmap bm) { remote.setImageBitmap(bm); }
+    @Override public void onRemoteFrame(Bitmap bm) {
+        if (remote == null) return;
+        if (remote.getVisibility() != View.VISIBLE) {
+            remote.setVisibility(View.VISIBLE);
+            if (avatarText != null) avatarText.setVisibility(View.GONE);
+        }
+        remote.setImageBitmap(bm);
+    }
     @Override protected void onDestroy() {
         h.removeCallbacks(tick);
         try { stopService(new Intent(this, com.yuel.app.net.YuelProjectionService.class)); }

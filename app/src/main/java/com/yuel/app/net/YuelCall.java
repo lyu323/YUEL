@@ -58,6 +58,39 @@ public final class YuelCall {
     private volatile boolean incoming = false, active = false, muted = false;
     private volatile long startTs = 0, framesIn = 0, framesOut = 0, bytesIn = 0, bytesOut = 0;
     private volatile long frameSeq = 1;
+    private volatile long inviteTs = 0, lastInviteTs = 0;
+    private volatile int inviteRetry = 0;
+    private volatile String lastInviteId = "";
+    private static final long INVITE_TIMEOUT_MS = 30000L, INVITE_RETRY_MS = 1500L;
+    private final Runnable inviteLoop = new Runnable() {
+        @Override public void run() {
+            if (!"inviting".equals(state)) return;
+            if (System.currentTimeMillis() - inviteTs >= INVITE_TIMEOUT_MS) {
+                stopInviteLoop();
+                setState("noanswer", "对方未接听（30 秒内无应答）");
+                reset();
+                return;
+            }
+            inviteRetry++;
+            signal("invite");
+            lastInviteTs = System.currentTimeMillis();
+            main.postDelayed(this, INVITE_RETRY_MS);
+        }
+    };
+    private final Runnable ringTimeout = new Runnable() {
+        @Override public void run() {
+            if ("incoming".equals(state)) {
+                YuelNotify.stopRing(c);
+                YuelNotify.clearCall(c);
+                signal("reject");
+                incoming = false;
+                setState("ended", "来电超时未接听");
+                reset();
+            }
+        }
+    };
+    private void stopInviteLoop() { main.removeCallbacks(inviteLoop); }
+    private void stopRingTimeout() { main.removeCallbacks(ringTimeout); }
     private volatile boolean mediaRunning = false;
     private DatagramSocket sock;
     private AudioRecord recorder; private AudioTrack track;
@@ -89,31 +122,40 @@ public final class YuelCall {
     public boolean incoming() { return incoming; }
     public boolean active() { return active; }
     public boolean muted() { return muted; }
+    public boolean mediaReady() { return mediaRunning; }
     public long elapsedMs() { return startTs == 0 ? 0 : System.currentTimeMillis() - startTs; }
     public long framesIn() { return framesIn; }
     public long framesOut() { return framesOut; }
     public long bytesIn() { return bytesIn; }
     public long bytesOut() { return bytesOut; }
 
-    private void signal(String action) {
+    private void signal(String action) { signalTo(action, peerId, callId); }
+    /** 指定目标发信令：忙线回执必须发给新邀请方，不能沿用在通话中的旧 peerId */
+    private void signalTo(String action, String to, String cid) {
         if (c == null) c = YuelRepo.appContext();
         if (c == null) return;
         try {
             JSONObject j = new JSONObject();
-            j.put("t", "call"); j.put("action", action); j.put("id", callId);
-            j.put("from", YuelRepo.get(c).selfId()); j.put("to", peerId);
+            j.put("t", "call"); j.put("action", action); j.put("id", cid);
+            j.put("from", YuelRepo.get(c).selfId()); j.put("to", to);
             j.put("name", YuelRepo.get(c).selfName()); j.put("kind", kind);
             YecProtocol.sign(j);
-            YuelTransport.get().send(j.toString());
+            String packet = j.toString();
+            YuelTransport.get().send(packet);
+            // 3.3.0：除广播外再向已学到的真实对端 IP 定向单播一次，规避 AP 隔离丢弃广播
+            String targetIp = !peerIp.isEmpty() && !peerIp.startsWith("bt:") ? peerIp : findIp(to);
+            if (!targetIp.isEmpty() && !targetIp.startsWith("bt:"))
+                YuelTransport.get().sendTo(packet, targetIp);
         } catch (Throwable ignored) {}
     }
     private void setState(String s, String info) {
         state = s;
         final Listener l = listener;
+        final String msg = info;
         if (l != null) main.post(new Runnable() {
             @Override public void run() {
                 Listener x = listener;
-                if (x != null) try { x.onCallState(state, ""); } catch (Throwable ignored) {}
+                if (x != null) try { x.onCallState(state, info); } catch (Throwable ignored) {}
             }
         });
     }
@@ -131,8 +173,11 @@ public final class YuelCall {
         callId = "c_" + YuelDb.newId();
         peerId = peer; peerIp = ip; kind = k; caller = YuelRepo.get(c).selfName();
         incoming = false; active = false; startTs = 0;
+        inviteTs = System.currentTimeMillis(); lastInviteTs = inviteTs; inviteRetry = 0;
         signal("invite");
-        setState("inviting", "");
+        setState("inviting", "正在等待对方接听");
+        stopInviteLoop();
+        main.postDelayed(inviteLoop, INVITE_RETRY_MS);
         return "";
     }
     public void setKind(String k) { kind = k; }
@@ -198,12 +243,21 @@ public final class YuelCall {
         String action = j.optString("action", ""), id = j.optString("id", "");
         String from = j.optString("from", "");
         if ("invite".equals(action)) {
-            if (!j.optString("to", "").equals(YuelRepo.get(c).selfId())) return;
-            if (active || "incoming".equals(state)) { signal("busy"); return; }
-            callId = id; peerId = from; peerIp = ip == null ? "" : ip;
+            // 3.3.0 放宽定向校验：老版本/广播发现不带 to 时也能收到来电
+            String to = j.optString("to", "");
+            if (!to.isEmpty() && !to.equals(YuelRepo.get(c).selfId())) return;
+            // 主叫每 1.5s 重发一次邀请；同 callId 只响一次铃，避免通知与铃声反复重建
+            if (lastInviteId.equals(id) && "incoming".equals(state)) return;
+            if (active || "incoming".equals(state)) { signalTo("busy", from, id); return; }
+            callId = id; peerId = from; lastInviteId = id;
+            String effIp = ip == null ? "" : ip;
+            if (effIp.isEmpty() || effIp.startsWith("bt:")) effIp = findIp(from);
+            peerIp = effIp;
             kind = j.optString("kind", K_VOICE); caller = j.optString("name", "YUEL 用户");
             incoming = true; active = false;
-            setState("incoming", "");
+            setState("incoming", caller + " 来电");
+            try { YuelService.ensure(c); } catch (Throwable ignored) {}
+            // 全屏意图 + 通知动作是后台/锁屏来电唯一可靠的拉起方式
             YuelNotify.showCall(c, callId, caller, kind);
             try {
                 Intent i = new Intent(c, CallActivity.class);
@@ -211,31 +265,49 @@ public final class YuelCall {
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 c.startActivity(i);
             } catch (Throwable ignored) {}
+            stopRingTimeout();
+            main.postDelayed(ringTimeout, INVITE_TIMEOUT_MS);
             return;
         }
         if (id.isEmpty() || !id.equals(callId)) return;
         if ("accept".equals(action)) {
             if (ip != null && !ip.isEmpty() && !ip.startsWith("bt:")) peerIp = ip;
+            stopInviteLoop(); stopRingTimeout();
+            YuelNotify.stopRing(c); YuelNotify.clearCall(c);
             incoming = false; active = true; startTs = System.currentTimeMillis();
-            startMedia(); setState("connected", "");
+            startMedia(); setState("connected", mediaReady()
+                    ? "通话已接通" : "已接通，但媒体通道不可达（需同一 WiFi 直连 IP）");
         } else if ("reject".equals(action) || "end".equals(action) || "busy".equals(action)) {
+            stopInviteLoop(); stopRingTimeout();
+            YuelNotify.stopRing(c); YuelNotify.clearCall(c);
             stopMedia(); active = false; incoming = false;
-            setState("busy".equals(action) ? "busy" : "ended", "");
+            setState("busy".equals(action) ? "busy" : "ended",
+                    "busy".equals(action) ? "对方正在通话中" : "通话已结束");
             reset();
         } else if ("switch".equals(action)) {
             kind = j.optString("kind", kind);
-            setState("connected", "");
+            setState("connected", "画面类型已切换");
         }
     }
     private void reset() { callId = ""; peerId = ""; peerIp = ""; caller = ""; startTs = 0; }
 
     public void accept() {
         if (!"incoming".equals(state)) return;
+        stopRingTimeout(); YuelNotify.stopRing(c); YuelNotify.clearCall(c);
         incoming = false; active = true; startTs = System.currentTimeMillis();
-        signal("accept"); startMedia(); setState("connected", "");
+        signal("accept"); startMedia(); setState("connected", mediaReady()
+                ? "通话已接通" : "已接通，但媒体通道不可达（需同一 WiFi 直连 IP）");
     }
-    public void reject() { signal("reject"); stopMedia(); active = false; incoming = false; setState("ended", ""); reset(); }
-    public void hangup() { signal("end"); stopMedia(); active = false; incoming = false; setState("ended", ""); reset(); }
+    public void reject() {
+        stopInviteLoop(); stopRingTimeout(); YuelNotify.stopRing(c); YuelNotify.clearCall(c);
+        signal("reject"); stopMedia(); active = false; incoming = false;
+        setState("ended", "已拒绝来电"); reset();
+    }
+    public void hangup() {
+        stopInviteLoop(); stopRingTimeout(); YuelNotify.stopRing(c); YuelNotify.clearCall(c);
+        signal("end"); stopMedia(); active = false; incoming = false;
+        setState("ended", "通话已结束"); reset();
+    }
     public void setMuted(boolean m) {
         muted = m;
         try { if (recorder != null) { if (m) recorder.stop(); else recorder.startRecording(); } }
@@ -246,7 +318,8 @@ public final class YuelCall {
 
     // ---------- 媒体通道 ----------
     private synchronized void startMedia() {
-        if (mediaRunning || peerIp.isEmpty() || peerIp.startsWith("bt:")) return;
+        if (mediaRunning) return;
+        if (peerIp.isEmpty() || peerIp.startsWith("bt:")) return;
         try {
             sock = new DatagramSocket(null); sock.setReuseAddress(true);
             sock.bind(new java.net.InetSocketAddress(MEDIA_PORT));
@@ -266,12 +339,11 @@ public final class YuelCall {
                             byte[] payload = YecCipher.openFrame(YecKeyVault.voipKey(),
                                     "broadcast", "yuel-lan", framed);
                             if (payload == null) { YecCrypto.frameRejected(); continue; }
-                            YecCrypto.frameOpened();
+                            YecCrypto.frameOpened(); framesIn++;
                             if (p.getData()[0] == 0) {
                                 if (track != null) track.write(payload, 0, payload.length);
                             } else {
                                 final Bitmap bm = BitmapFactory.decodeByteArray(payload, 0, payload.length);
-                                framesIn++;
                                 if (bm != null) main.post(new Runnable() {
                                     @Override public void run() {
                                         Listener l = listener;
@@ -429,9 +501,19 @@ public final class YuelCall {
         camThread = null; camHandler = null;
     }
     public String status() {
-        return state + (active ? " · " + (elapsedMs() / 1000) + "s" : "")
+        return stateLabel(state) + (active ? " · " + (elapsedMs() / 1000) + "s" : "")
+                + ("inviting".equals(state) ? " · 已重呼 " + inviteRetry + " 次" : "")
                 + " · 帧 " + framesOut + "/" + framesIn + " · 媒体 " + bytesOut + "/" + bytesIn + "B"
                 + " · YEC 帧加密 " + YecCrypto.framesSealed() + "/" + YecCrypto.framesOpened();
+    }
+    public static String stateLabel(String st) {
+        if ("inviting".equals(st)) return "正在呼叫";
+        if ("incoming".equals(st)) return "来电响铃";
+        if ("connected".equals(st)) return "通话中";
+        if ("noanswer".equals(st)) return "对方未接听";
+        if ("busy".equals(st)) return "对方忙";
+        if ("ended".equals(st)) return "已结束";
+        return "空闲";
     }
     /** 供 YEC 自检：端口/类型/状态机常量闭合，不触碰真实媒体设备 */
     public static boolean selfTest() {

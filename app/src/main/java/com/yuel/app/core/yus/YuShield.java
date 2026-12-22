@@ -100,6 +100,11 @@ public final class YuShield {
                 + "下载更新：系统 DownloadManager 真实下载 + 通知栏进度 + 完成后调起安装\n"
                 + "固定发布签名不变，可直接覆盖升级；安装未知应用需用户在系统弹窗授权\n"
                 + "3.2.0 修复 onCreate 漏建 messages.last_attempt 导致的自检/报告/补发链路异常", safe);
+        r.add("来电守护", "3.3.0 来电链路：全屏意图 USE_FULL_SCREEN_INTENT + 通知栏接听/拒绝动作\n"
+                + "铃声与振动双保险；邀请信令 1.5s 定向重发 30s 超时，同 callId 只响一次铃\n"
+                + "前台服务 " + (com.yuel.app.net.YuelService.up() ? "在线" : "未启动")
+                + " · " + com.yuel.app.net.YuelCall.get().status()
+                + "\n加号面板彩色卡片与键盘互斥，收藏入口修正为 favorites", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -107,7 +112,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 18
+        return SIGNATURE.contains("1.0.0") && r.size() >= 19
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

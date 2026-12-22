@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
@@ -49,6 +51,12 @@
             android:foregroundServiceType="dataSync"/>
         <service android:name="com.yuel.app.net.YuelProjectionService"
             android:exported="false" android:foregroundServiceType="mediaProjection"/>
+        <receiver android:name="com.yuel.app.net.YuelCallActionReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.yuel.app.action.CALL_ACCEPT"/>
+                <action android:name="com.yuel.app.action.CALL_REJECT"/>
+            </intent-filter>
+        </receiver>
         <receiver android:name="com.yuel.app.net.YuelBootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
