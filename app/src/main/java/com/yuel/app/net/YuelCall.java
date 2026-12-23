@@ -315,6 +315,24 @@ public final class YuelCall {
             final int rotation = info.orientation;
             pm.setPreviewSize(pw, ph);
             pm.setPreviewFormat(android.graphics.ImageFormat.NV21);
+            // 3.16.0 连续视频自动对焦 + 稳定帧率：近距离拍物体不再糊成一片
+            try {
+                java.util.List<String> fm = pm.getSupportedFocusModes();
+                if (fm != null && fm.contains(android.hardware.Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO))
+                    pm.setFocusMode(android.hardware.Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);
+                else if (fm != null && fm.contains(android.hardware.Camera.Parameters.FOCUS_MODE_AUTO))
+                    pm.setFocusMode(android.hardware.Camera.Parameters.FOCUS_MODE_AUTO);
+            } catch (Throwable ignored) {}
+            try {
+                java.util.List<int[]> ranges = pm.getSupportedPreviewFpsRange();
+                if (ranges != null) {
+                    int[] best = null;
+                    for (int[] r : ranges)
+                        if (r != null && r.length >= 2 && r[0] >= 15000
+                                && (best == null || r[0] > best[0])) best = r;
+                    if (best != null) pm.setPreviewFpsRange(best[0], best[1]);
+                }
+            } catch (Throwable ignored) {}
             camera.setParameters(pm);
             // 3.12.0：new SurfaceTexture(11) 在无 EGL 上下文的相机线程上构造会抛异常，
             // 被外层 catch 吞掉后 camera=null，而 TextureView 的 surface 回调是一次性的，
@@ -328,13 +346,27 @@ public final class YuelCall {
                 @Override public void onPreviewFrame(byte[] data, android.hardware.Camera cam) {
                     try {
                         if (mediaRunning && K_VIDEO.equals(kind)) {
-                            YuvImage y = new YuvImage(data, android.graphics.ImageFormat.NV21, pw, ph, null);
+                            // 3.16.0 旧链路「压 JPEG → 解码旋转 → 再压 JPEG」两次有损，明显糊；
+                            // 改为在 NV21 上无损旋转/缩放后再做唯一一次 JPEG 压缩。
+                            byte[] nv = rotateNv21(data, pw, ph, rotation);
+                            int w = nv == null ? pw : (rotation % 180 == 0 ? pw : ph);
+                            int h = nv == null ? ph : (rotation % 180 == 0 ? ph : pw);
+                            byte[] src = nv == null ? data : nv;
+                            float k = Math.min(1f, YuelVideoProfile.targetWidth() / (float) Math.max(1, w));
+                            if (k < 1f) {
+                                byte[] scaled = scaleNv21(src, w, h,
+                                        Math.max(2, (int) (w * k) & ~1), Math.max(2, (int) (h * k) & ~1));
+                                if (scaled != null) {
+                                    w = Math.max(2, (int) (w * k) & ~1);
+                                    h = Math.max(2, (int) (h * k) & ~1);
+                                    src = scaled;
+                                }
+                            }
+                            YuvImage y = new YuvImage(src, android.graphics.ImageFormat.NV21, w, h, null);
                             ByteArrayOutputStream o = new ByteArrayOutputStream();
-                            y.compressToJpeg(new android.graphics.Rect(0, 0, pw, ph),
+                            y.compressToJpeg(new android.graphics.Rect(0, 0, w, h),
                                     YuelVideoProfile.jpegQuality(), o);
-                            byte[] jpg = rotateJpeg(o.toByteArray(), rotation,
-                                    YuelVideoProfile.jpegQuality());
-                            sendFrame(jpg);
+                            sendFrame(o.toByteArray());
                         }
                         cam.addCallbackBuffer(buf);
                     } catch (Throwable ignored) {}
@@ -371,6 +403,63 @@ public final class YuelCall {
             }
             return new int[]{bw, bh};
         } catch (Throwable ignored) { return new int[]{320, 240}; }
+    }
+    /** 3.16.0 NV21 无损旋转（仅支持 90 的倍数）：Y 平面逐行搬移、VU 交错平面按 2x2 块搬移。
+     *  避免在 JPEG 域旋转造成第二次有损压缩，画面清晰度显著提升。 */
+    private static byte[] rotateNv21(byte[] src, int w, int h, int deg) {
+        int r = ((deg % 360) + 360) % 360;
+        if (r == 0 || src == null) return null;
+        if (r != 90 && r != 180 && r != 270) return null;
+        int ow = (r % 180 == 0) ? w : h, oh = (r % 180 == 0) ? h : w;
+        int size = ow * oh * 3 / 2;
+        if (src.length < size) return null;
+        byte[] out = new byte[size];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int nx, ny;
+            if (r == 90) { nx = h - 1 - y; ny = x; }
+            else if (r == 180) { nx = w - 1 - x; ny = h - 1 - y; }
+            else { nx = y; ny = w - 1 - x; }
+            out[ny * ow + nx] = src[y * w + x];
+        }
+        for (int y = 0; y < h / 2; y++) for (int x = 0; x < w / 2; x++) {
+            int nx, ny;
+            if (r == 90) { nx = h / 2 - 1 - y; ny = x; }
+            else if (r == 180) { nx = w / 2 - 1 - x; ny = h / 2 - 1 - y; }
+            else { nx = y; ny = w / 2 - 1 - x; }
+            int si = w * h + y * w + x * 2;
+            int oi = ow * oh + ny * ow + nx * 2;
+            if (oi + 1 < size && si + 1 < src.length) {
+                out[oi] = src[si]; out[oi + 1] = src[si + 1];
+            }
+        }
+        return out;
+    }
+    /** 3.16.0 NV21 最近邻缩放：避免整幅全尺寸压 JPEG 后触发超限重压（又一次有损） */
+    private static byte[] scaleNv21(byte[] src, int w, int h, int nw, int nh) {
+        try {
+            nw = nw & ~1; nh = nh & ~1;
+            if (nw < 2 || nh < 2) return null;
+            byte[] out = new byte[nw * nh * 3 / 2];
+            for (int y = 0; y < nh; y++) {
+                int sy = y * h / nh;
+                for (int x = 0; x < nw; x++) {
+                    int sx = x * w / nw;
+                    out[y * nw + x] = src[sy * w + sx];
+                }
+            }
+            for (int y = 0; y < nh / 2; y++) {
+                int sy = y * h / nh;
+                for (int x = 0; x < nw / 2; x++) {
+                    int sx = x * w / nw;
+                    int si = w * h + sy * w + sx * 2;
+                    int oi = nw * nh + y * nw + x * 2;
+                    if (si + 1 < src.length && oi + 1 < out.length) {
+                        out[oi] = src[si]; out[oi + 1] = src[si + 1];
+                    }
+                }
+            }
+            return out;
+        } catch (Throwable ignored) { return null; }
     }
     /** 按传感器方向把 NV21 压出的横屏 JPEG 旋成竖屏，避免远端画面被拉成细长条 */
     private static byte[] rotateJpeg(byte[] jpg, int deg, int quality) {
@@ -634,7 +723,8 @@ public final class YuelCall {
             });
         } else {
             framesAudioIn++;
-            if (track != null) track.write(payload, 0, payload.length);
+            // 3.16.0 增益 1.8 倍 + 抖动队列，嘈杂/太小声一起处理
+            enqueueAudio(gainPcm(payload, 1.8f));
         }
         lastDeliveredSeq = seq;
     }
@@ -767,22 +857,85 @@ public final class YuelCall {
         // 大 JPEG 走 UDP 会被 IP 分片，丢一片整帧报废且发送阻塞采集线程，是卡顿主因之一。
         tcpWrite(tag, framed);
     }
+    /** 3.16.0 播放抖动队列：网络突发到达的音频帧按 20ms 节奏匀速写 AudioTrack，
+     *  上限 8 帧、超限丢最旧，避免一下子堆写造成爆音/金属感/嘈杂。 */
+    private final java.util.LinkedList<byte[]> audioQueue = new java.util.LinkedList<>();
+    private volatile boolean audioPlayerUp = false;
+    private volatile int audioPlayerGen = 0;
+    private void enqueueAudio(byte[] pcm) {
+        if (pcm == null || pcm.length == 0) return;
+        synchronized (audioQueue) {
+            while (audioQueue.size() >= 8) audioQueue.removeFirst();
+            audioQueue.addLast(pcm);
+            audioQueue.notifyAll();
+        }
+    }
+    /** PCM16 软件增益 + 软限幅，解决「听不到 / 太小声」而不削顶失真 */
+    private static byte[] gainPcm(byte[] in, float gain) {
+        if (in == null || in.length < 2 || gain <= 1.001f) return in;
+        byte[] out = new byte[in.length & ~1];
+        for (int i = 0; i + 1 < out.length; i += 2) {
+            int v = (short) ((in[i] & 0xFF) | (in[i + 1] << 8));
+            int g = (int) (v * gain);
+            if (g > 32000) g = 32000; else if (g < -32000) g = -32000;
+            out[i] = (byte) (g & 0xFF); out[i + 1] = (byte) ((g >> 8) & 0xFF);
+        }
+        return out;
+    }
+    private void startAudioPlayer() {
+        final int gen = ++audioPlayerGen;
+        audioPlayerUp = true;
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                while (mediaRunning && gen == audioPlayerGen) {
+                    byte[] pcm = null;
+                    synchronized (audioQueue) {
+                        if (audioQueue.isEmpty()) try { audioQueue.wait(100); } catch (Throwable ignored) {}
+                        if (!audioQueue.isEmpty()) pcm = audioQueue.removeFirst();
+                    }
+                    if (pcm == null) continue;
+                    try { if (track != null && track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING)
+                        track.write(pcm, 0, pcm.length); } catch (Throwable ignored) {}
+                }
+                if (gen == audioPlayerGen) audioPlayerUp = false;
+            }
+        }, "yuel-call-audio-play");
+        t.setDaemon(true); t.start();
+    }
     private void startAudio() {
         try {
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT);
-            recorder = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE,
+            // 3.16.0 VOICE_COMMUNICATION 让系统启用 AEC/NS/AGC，替代裸 MIC 的环境噪声；
+            // 不支持时回退 MIC，保证老设备仍可通话。
+            int source = MediaRecorder.AudioSource.VOICE_COMMUNICATION;
+            recorder = new AudioRecord(source, RATE,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                    Math.max(min, AUDIO_BUF * 4));
+                    Math.max(min, AUDIO_BUF * 8));
+            if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
+                try { recorder.release(); } catch (Throwable ignored) {}
+                recorder = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                        Math.max(min, AUDIO_BUF * 8));
+            }
             if (recorder.getState() != AudioRecord.STATE_INITIALIZED) return;
             track = new AudioTrack(AudioManager.STREAM_VOICE_CALL, RATE,
                     AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                    Math.max(min, AUDIO_BUF * 4), AudioTrack.MODE_STREAM);
+                    Math.max(min, AUDIO_BUF * 8), AudioTrack.MODE_STREAM);
             try {
                 AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-                if (am != null) am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                if (am != null) {
+                    am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                    // STREAM_VOICE_CALL 默认走听筒且音量偏低，是「太小声」的主因
+                    int max = am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL);
+                    if (max > 0) am.setStreamVolume(AudioManager.STREAM_VOICE_CALL,
+                            Math.max(1, max * 85 / 100), 0);
+                    am.setSpeakerphoneOn(true);
+                }
             } catch (Throwable ignored) {}
-            recorder.startRecording(); track.play();
+            try { track.setVolume(1.0f); } catch (Throwable ignored) {}
+            synchronized (audioQueue) { audioQueue.clear(); }
+            recorder.startRecording(); track.play(); startAudioPlayer();
             Thread t = new Thread(new Runnable() {
                 @Override public void run() {
                     byte[] b = new byte[AUDIO_BUF];
@@ -815,7 +968,7 @@ public final class YuelCall {
                             Math.max(1, (int) (bm.getHeight() * k)), true);
                     ByteArrayOutputStream o = new ByteArrayOutputStream();
                     small.compress(android.graphics.Bitmap.CompressFormat.JPEG,
-                            Math.max(50, YuelVideoProfile.jpegQuality() - 10), o);
+                            Math.max(65, YuelVideoProfile.jpegQuality() - 8), o);
                     body = o.toByteArray();
                     if (small != bm) small.recycle();
                     bm.recycle();
@@ -909,14 +1062,19 @@ public final class YuelCall {
                         // 逐行按真实 stride 取 RGBA 像素，保证 1:1 还原屏幕。
                         Bitmap bmp = screenBitmap(plane, width, height);
                         if (bmp == null) return;
+                        // 3.16.0 不再每帧 createScaledBitmap 分配新位图：复用目标位图 +
+                        // Canvas 绘制缩放，避免 18fps 下持续大对象分配触发 GC 卡顿
                         float k = Math.min(1f, YuelVideoProfile.targetWidth() / (float) bmp.getWidth());
-                        Bitmap small = Bitmap.createScaledBitmap(bmp,
-                                Math.max(1, (int) (bmp.getWidth() * k)),
-                                Math.max(1, (int) (bmp.getHeight() * k)), true);
+                        int tw = Math.max(1, (int) (bmp.getWidth() * k)) & ~1;
+                        int th = Math.max(1, (int) (bmp.getHeight() * k)) & ~1;
+                        Bitmap small = scaledScreen(tw, th);
+                        if (small == null) return;
+                        android.graphics.Canvas cv = new android.graphics.Canvas(small);
+                        cv.drawBitmap(bmp, null,
+                                new android.graphics.Rect(0, 0, tw, th),
+                                new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
                         ByteArrayOutputStream o = new ByteArrayOutputStream();
                         small.compress(Bitmap.CompressFormat.JPEG, YuelVideoProfile.jpegQuality(), o);
-                        if (small != bmp) small.recycle();
-                        bmp.recycle();
                         sendFrame(o.toByteArray());
                         screenFrames++; lastScreenFrame = System.currentTimeMillis();
                     } catch (Throwable t) {
@@ -933,23 +1091,56 @@ public final class YuelCall {
     }
     /** 3.15.0 按 ImageReader 真实 rowStride/pixelStride 逐行取 RGBA_8888 像素，
      *  不再把带 padding 的整行当作图像宽度；这是共享屏幕画面扭曲/错位的根治点。 */
-    private static Bitmap screenBitmap(Image.Plane plane, int width, int height) {
+    private volatile int[] screenPixels = null;
+    private volatile Bitmap screenBmp = null, screenScaled = null;
+    private Bitmap scaledScreen(int w, int h) {
+        try {
+            if (screenScaled == null || screenScaled.getWidth() != w || screenScaled.getHeight() != h) {
+                if (screenScaled != null) { screenScaled.recycle(); screenScaled = null; }
+                screenScaled = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            }
+            return screenScaled;
+        } catch (Throwable ignored) { return null; }
+    }
+    private Bitmap screenBitmap(Image.Plane plane, int width, int height) {
         try {
             ByteBuffer bb = plane.getBuffer();
             int rs = plane.getRowStride(), ps = plane.getPixelStride();
             if (rs <= 0 || ps <= 0 || bb.capacity() < (long) rs * height) return null;
-            int[] pixels = new int[width * height];
-            for (int y = 0; y < height; y++) {
-                int off = y * rs;
-                for (int x = 0; x < width; x++) {
-                    int i = off + x * ps;
-                    if (i + 3 >= bb.capacity()) return null;
-                    int r = bb.get(i) & 0xFF, g = bb.get(i + 1) & 0xFF;
-                    int b = bb.get(i + 2) & 0xFF, a = bb.get(i + 3) & 0xFF;
-                    pixels[y * width + x] = (a << 24) | (r << 16) | (g << 8) | b;
+            // 3.16.0 复用 int[] 与 Bitmap：1080×2400 屏幕每帧原本分配 10MB + 260 万次
+            // 逐像素循环，18fps 下 GC 与 CPU 直接把共享链路拖卡；改为逐行 IntBuffer
+            // 批量读取 + setPixels 复用，循环次数降到 height 次且零大对象分配。
+            if (screenPixels == null || screenPixels.length != width * height)
+                screenPixels = new int[width * height];
+            if (screenBmp == null || screenBmp.getWidth() != width || screenBmp.getHeight() != height) {
+                if (screenBmp != null) { screenBmp.recycle(); screenBmp = null; }
+                screenBmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            }
+            if (ps == 4 && (rs & 3) == 0) {
+                java.nio.ByteBuffer b = bb.duplicate();
+                b.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                for (int y = 0; y < height; y++) {
+                    b.position(y * rs);
+                    java.nio.IntBuffer ib = b.asIntBuffer();
+                    if (ib.remaining() < width) return null;
+                    ib.get(screenPixels, y * width, width);
+                }
+            } else {
+                for (int y = 0; y < height; y++) {
+                    int off = y * rs;
+                    for (int x = 0; x < width; x++) {
+                        int i = off + x * ps;
+                        if (i + 3 >= bb.capacity()) return null;
+                        int r = bb.get(i) & 0xFF, g = bb.get(i + 1) & 0xFF;
+                        int bl = bb.get(i + 2) & 0xFF, a = bb.get(i + 3) & 0xFF;
+                        // Bitmap ARGB_8888 在小端 int 中是 A<<24|B<<16|G<<8|R，
+                        // ImageReader 的 RGBA 顺序必须按此交换 R/B，否则整幅画面偏色
+                        screenPixels[y * width + x] = (a << 24) | (bl << 16) | (g << 8) | r;
+                    }
                 }
             }
-            return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+            screenBmp.setPixels(screenPixels, 0, width, 0, 0, width, height);
+            return screenBmp;
         } catch (Throwable t) { return null; }
     }
     /** 3.12.0 屏幕采集看门狗：VirtualDisplay 在部分 ROM 上会停在授权时刻不投帧，
@@ -998,11 +1189,15 @@ public final class YuelCall {
         projectionCb = null;
         vd = null; imageReader = null; projection = null;
         screenWidth = 0; screenHeight = 0; screenDpi = 0;
+        try { if (screenBmp != null) screenBmp.recycle(); } catch (Throwable ignored) {}
+        try { if (screenScaled != null) screenScaled.recycle(); } catch (Throwable ignored) {}
+        screenBmp = null; screenScaled = null; screenPixels = null;
         try { if (screenThread != null) screenThread.quitSafely(); } catch (Throwable ignored) {}
         screenThread = null; screenHandler = null;
     }
     private synchronized void stopMedia() {
         mediaRunning = false;
+        synchronized (audioQueue) { audioQueue.clear(); audioQueue.notifyAll(); }
         synchronized (mediaQueue) { mediaQueue.clear(); mediaQueue.notifyAll(); }
         closeMediaTcp();
         try { if (mediaTcpServer != null) mediaTcpServer.close(); } catch (Throwable ignored) {}

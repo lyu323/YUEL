@@ -1,7 +1,7 @@
 {
-  "versionCode": 29,
-  "versionName": "3.15.0",
+  "versionCode": 30,
+  "versionName": "3.16.0",
   "apk": "https://raw.githubusercontent.com/lyu323/YUEL/main/YUEL.apk",
   "time": "2026-12-23",
-  "changelog": "3.15.0 修共享屏幕/视频通话模糊、扭曲、卡顿：修正 ImageReader stride 与相机旋转，三档自适应画质、TCP 异步写队列、画面帧只走 TCP、去重窗口扩容。"
+  "changelog": "3.16.0 修画面扭曲模糊卡顿：NV21 无损旋转单次压缩、连续对焦、ARGB_8888 解码、共享屏幕复用缓冲与字节序；音频 AEC+增益+抖动队列；结束通话自动收尾。"
 }

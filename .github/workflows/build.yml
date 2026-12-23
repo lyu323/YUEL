@@ -64,7 +64,7 @@ jobs:
           keys=['YEC/1.0.0','YUS/1.0.0','yec-lifecycle/1.0.0','yec-stability-v3/1.0.0',
                 'yus-boundary/1.0.0','AES/GCM/NoPadding','HmacSHA256','AndroidKeyStore',
                 'Lcom/yuel/app/core/yec/Yec;','Lcom/yuel/app/core/yus/YuShield;',
-                'YuelTransport/3.15.0','yuel.db','CREATE TABLE conversations',
+                'YuelTransport/3.16.0','yuel.db','CREATE TABLE conversations',
                 'YUEL:ADD:','YUEL:PAY:','UDP_PORT','TCP_PORT','QRCodeWriter',
                 'Lcom/yuel/app/data/YuelRepo;','Lcom/yuel/app/data/YuelDb;',
                 'Lcom/yuel/app/net/YuelTransport;','Lcom/yuel/app/ui/YuelIconSwitcher;',
@@ -104,7 +104,8 @@ jobs:
                 '通话页零崩溃守护','smallBorder','uiReady','reportUiError','cameraStarting','yec-stability-v3',
                 '共享角色与通话 UI 守护','shareHost','isShareHost','registerCallback','shortStatus','controlCols','正在共享本机屏幕',
                 '真实质量与 UI 一致性守护','mediaQuality','qualityLabel','routeEntry','unknownFeature','guardFrame','metaRow',
-                '实时画质与流畅度守护','YuelVideoProfile','screenBitmap','pickPreviewSize','rotateJpeg','mediaQueue','guardMedia']
+                '实时画质与流畅度守护','YuelVideoProfile','screenBitmap','pickPreviewSize','rotateJpeg','mediaQueue','guardMedia',
+                '画面无损与音质守护','rotateNv21','scaleNv21','screenPixels','VOICE_COMMUNICATION','gainPcm','finishAfterCall','isTerminal']
           for k in keys:
               assert k.encode() in d, 'dex 缺常量: '+k
           # AGP 8 默认短化资源路径（res/-B.png 等），按 PNG IHDR 尺寸核验 5 套密度图标
@@ -138,5 +139,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f YUEL.apk
-          git diff --quiet --cached || git commit -m "YUEL 3.15.0 编译产物 [skip ci]"
+          git diff --quiet --cached || git commit -m "YUEL 3.16.0 编译产物 [skip ci]"
           git push origin main || true

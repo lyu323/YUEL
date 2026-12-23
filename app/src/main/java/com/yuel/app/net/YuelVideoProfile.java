@@ -6,9 +6,9 @@ package com.yuel.app.net;
 public final class YuelVideoProfile {
     public static final String SIG = "yuel-video-profile-v1/3.15.0";
     private static final int[][] LEVELS = {
-        {480, 50, 66},   // 0 流畅：弱网优先不卡
-        {720, 68, 55},   // 1 均衡（默认）
-        {960, 82, 45}    // 2 高清：链路好时
+        {480, 55, 80},   // 0 流畅：弱网优先不卡
+        {720, 72, 60},   // 1 均衡（默认）：3.16.0 稳定帧率优先于抖动的高帧率
+        {960, 85, 50}    // 2 高清：链路好时
     };
     private static volatile int level = 1;
     private static volatile long lastChange = 0;
@@ -21,7 +21,8 @@ public final class YuelVideoProfile {
     /** 画面帧最小间隔 ms；音频帧不受此限 */
     public static int frameIntervalMs() { return LEVELS[level][2]; }
     /** 单帧字节上限：留足 TCP 200000 帧上限的余量 */
-    public static int maxFrameBytes() { return 170000; }
+    /** 3.16.0 提到 190000（TCP 帧上限 200000 留余量），减少因超限触发的二次重压变糊 */
+    public static int maxFrameBytes() { return 190000; }
     public static String desc() {
         return name() + " " + targetWidth() + "px/q" + jpegQuality()
                 + "/" + (1000 / frameIntervalMs()) + "fps";
@@ -41,7 +42,7 @@ public final class YuelVideoProfile {
     public static boolean selfTest() {
         int l = level();
         return LEVELS.length == 3 && targetWidth() >= 480 && jpegQuality() > 40
-                && frameIntervalMs() < 90 && maxFrameBytes() > 150000
+                && frameIntervalMs() < 90 && maxFrameBytes() > 180000
                 && desc().contains("px/q") && l >= 0 && l <= 2;
     }
 }

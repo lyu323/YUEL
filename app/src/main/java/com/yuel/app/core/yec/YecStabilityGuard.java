@@ -67,7 +67,9 @@ public final class YecStabilityGuard {
             int sample = 1, side = Math.max(o.outWidth, o.outHeight);
             while (side / sample > maxPx) sample *= 2;
             BitmapFactory.Options d = new BitmapFactory.Options();
-            d.inSampleSize = sample; d.inPreferredConfig = Bitmap.Config.RGB_565;
+            // 3.16.0 RGB_565 会让肤色/渐变出现色带与色彩失真（画面「糊」的观感来源之一）；
+            // 只有确实超过上限时才按 inSampleSize 降采样，正常尺寸用 ARGB_8888 原样解码。
+            d.inSampleSize = sample; d.inPreferredConfig = Bitmap.Config.ARGB_8888;
             Bitmap bm = BitmapFactory.decodeFile(path, d);
             if (bm == null) return null;
             if (Math.max(bm.getWidth(), bm.getHeight()) > maxPx) {
@@ -95,7 +97,9 @@ public final class YecStabilityGuard {
             int sample = 1, side = Math.max(o.outWidth, o.outHeight);
             while (side / sample > maxPx) sample *= 2;
             BitmapFactory.Options d = new BitmapFactory.Options();
-            d.inSampleSize = sample; d.inPreferredConfig = Bitmap.Config.RGB_565;
+            // 3.16.0 RGB_565 会让肤色/渐变出现色带与色彩失真（画面「糊」的观感来源之一）；
+            // 只有确实超过上限时才按 inSampleSize 降采样，正常尺寸用 ARGB_8888 原样解码。
+            d.inSampleSize = sample; d.inPreferredConfig = Bitmap.Config.ARGB_8888;
             return BitmapFactory.decodeByteArray(data, off, data.length - off, d);
         } catch (Throwable t) {
             I.bitmapsClipped++;

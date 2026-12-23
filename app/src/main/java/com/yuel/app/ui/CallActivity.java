@@ -434,6 +434,14 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
     }
     private void buildControls() {
         controls.removeAllViews();
+        if (isTerminal(YuelCall.get().state())) {
+            controls.setOrientation(LinearLayout.HORIZONTAL);
+            controlCols = 1;
+            controls.addView(btn("关闭", 0xFFE4483C, new View.OnClickListener() {
+                @Override public void onClick(View v) { finishAfterCall(); }
+            }));
+            return;
+        }
         boolean voiceDesign = "voice".equals(designMode);
         controls.setOrientation(voiceDesign ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         controlCols = voiceDesign ? 2 : 5;
@@ -593,7 +601,10 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         }
     }
     private final Runnable tick = new Runnable() {
-        @Override public void run() { tickSafe(); h.postDelayed(this, 1000); }
+        @Override public void run() {
+            if (!uiReady) return; // 3.16.0 结束态不再自续，避免已 finish 页面被 Handler 持有
+            tickSafe(); h.postDelayed(this, 1000);
+        }
     };
     /** 3.12.1 通话页任何重绘异常只隔离本页，绝不冒泡成进程闪退 */
     private void tickSafe() {
@@ -601,6 +612,8 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             @Override public void run() {
             if (!uiReady) return;
             YuelCall call = YuelCall.get();
+            // 3.16.0 结束态兜底：即便 onCallState 被护栏拦截，tick 也保证页面关闭
+            if (isTerminal(call.state())) { finishAfterCall(); return; }
             long s = call.elapsedMs() / 1000;
             String clock = String.format(java.util.Locale.CHINA, "%02d:%02d", s / 60, s % 60);
             timer.setText(call.active() ? clock : "");
@@ -615,11 +628,15 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             if (waiting != null && waiting.getVisibility() == View.VISIBLE) refreshWaiting();
             call.guardMedia();
             refreshQuality();
-            if ("noanswer".equals(call.state())) finish();
+            if (isTerminal(call.state())) finishAfterCall();
             }
         });
     }
     @Override public void onCallState(final String callState, final String info) {
+        // 3.16.0 结束态必须在任何 UI 重建之前收尾：旧实现把 finish() 放在 guardUi
+        // 的 Runnable 末尾，applyDesign/ensureLocalCamera 任一抛异常被护栏吞掉后
+        // finish 不执行，页面就停在「已结束」还挂着接听/拒绝与小窗空框（图二）。
+        if (isTerminal(callState)) { finishAfterCall(); return; }
         com.yuel.app.core.yec.YecStabilityGuard.guardUi(root, new Runnable() {
             @Override public void run() {
         if (!uiReady) return;
@@ -636,9 +653,25 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         applyDesign(k);
         ensureLocalCamera();
         if (info != null && !info.isEmpty()) status.setText(info);
-        if ("ended".equals(callState) || "busy".equals(callState) || "noanswer".equals(callState)) finish();
+        if (isTerminal(callState)) finishAfterCall();
             }
         });
+    }
+    private boolean isTerminal(String st) {
+        return "ended".equals(st) || "busy".equals(st) || "noanswer".equals(st)
+                || "idle".equals(st);
+    }
+    /** 3.16.0 通话结束统一收尾：停铃声通知、隐藏小窗与边框、关闭页面 */
+    private void finishAfterCall() {
+        uiReady = false;
+        h.removeCallbacks(tick);
+        try { YuelNotify.stopRing(this); YuelNotify.clearCall(this); } catch (Throwable ignored) {}
+        try { if (local != null) local.setVisibility(View.GONE); } catch (Throwable ignored) {}
+        try { if (smallBorder != null) smallBorder.setVisibility(View.GONE); } catch (Throwable ignored) {}
+        try { if (waiting != null) waiting.setVisibility(View.GONE); } catch (Throwable ignored) {}
+        try { stopService(new Intent(this, com.yuel.app.net.YuelProjectionService.class)); }
+        catch (Throwable ignored) {}
+        try { if (!isFinishing()) finish(); } catch (Throwable ignored) {}
     }
     @Override public void onRemoteFrame(final Bitmap bm) {
         com.yuel.app.core.yec.YecStabilityGuard.guardUi(root, new Runnable() {

@@ -193,6 +193,16 @@ public final class YuShield {
                 + "相机选 >=640 宽最大支持预览尺寸，按 info.orientation 旋转成竖屏再压缩\n"
                 + "TCP 媒体改异步写队列（画面帧只留最新），采集线程不再同步 flush socket；\n"
                 + "画面帧只走 TCP 避免 UDP 分片报废，去重窗口扩到 2048，接收回收上一帧 Bitmap", safe);
+        r.add("画面无损与音质守护", "3.16.0 修视频通话仍糊/扭曲：旧链路「压 JPEG→解码旋转→再压 JPEG」\n"
+                + "两次有损；改 NV21 无损旋转 + 按档位等比缩放后只压一次，并加连续视频自动对焦\n"
+                + "与稳定预览帧率；接收端 guardFrame 去 RGB_565 改 ARGB_8888 消除色带\n"
+                + "共享屏幕卡顿根因：1080×2400 每帧分配 10MB int[] + 260 万次逐像素循环，\n"
+                + "现复用 int[]/Bitmap、逐行 IntBuffer 批量读、Canvas 复用缩放位图，零大分配；\n"
+                + "同时修正 RGBA→ARGB 字节序交换 R/B（旧实现整屏偏色）\n"
+                + "音频：VOICE_COMMUNICATION 启用系统 AEC/NS/AGC，通话流音量提至 85% + 默认免提，\n"
+                + "PCM 软件增益 1.8 倍软限幅、播放抖动队列按 20ms 匀速写\n"
+                + "结束态收尾：finish 不再依赖护栏 Runnable 末尾，onCallState/tick 双入口关闭页面，\n"
+                + "停铃声通知、隐藏小窗与边框，杜绝「已结束」却还挂接听/拒绝与空框", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -200,7 +210,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 32
+        return SIGNATURE.contains("1.0.0") && r.size() >= 33
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");
