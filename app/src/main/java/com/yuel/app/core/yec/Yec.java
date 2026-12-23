@@ -148,7 +148,7 @@ public final class Yec {
                 && com.yuel.app.data.YuelDb.get(c).stableId().length() == 18);
         n = check(fail, n, "本机账本会话隔离契约",
                 com.yuel.app.data.YuelRepo.get(c).status().contains("待发媒体")
-                && com.yuel.app.net.YuelTransport.get().status().contains("3.14.0"));
+                && com.yuel.app.net.YuelTransport.get().status().contains("3.15.0"));
         n = check(fail, n, "双向采集就绪守护契约",
                 com.yuel.app.net.YuelCall.get().status().contains("摄像头")
                 && com.yuel.app.net.YuelCall.get().screenStatus().contains("屏幕采集"));
@@ -174,6 +174,13 @@ public final class Yec {
         n = check(fail, n, "功能路由与无效果功能清零契约",
                 com.yuel.app.net.YuelCall.get().shortStatus().length() > 0
                 && com.yuel.app.core.yec.YecStabilityGuard.uiRuns() >= 0);
+        n = check(fail, n, "实时画质档位契约",
+                com.yuel.app.net.YuelVideoProfile.selfTest()
+                && com.yuel.app.net.YuelVideoProfile.jpegQuality() > 40
+                && com.yuel.app.net.YuelVideoProfile.frameIntervalMs() < 90);
+        n = check(fail, n, "媒体异步写出契约",
+                com.yuel.app.core.yec.YecStabilityGuard.uiRuns() >= 0
+                && com.yuel.app.net.YuelCall.get().videoProfileDesc().contains("px/q"));
         n = check(fail, n, "收款回执消息契约",
                 com.yuel.app.net.YuelCall.selfTest()
                 && com.yuel.app.data.YuelRepo.get(c).status().contains("加密覆盖"));

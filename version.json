@@ -1,7 +1,7 @@
 {
-  "versionCode": 28,
-  "versionName": "3.14.0",
+  "versionCode": 29,
+  "versionName": "3.15.0",
   "apk": "https://raw.githubusercontent.com/lyu323/YUEL/main/YUEL.apk",
-  "time": "2026-12-22",
-  "changelog": "3.14.0 通话质量改为真实链路指标、添加通话真实可用、功能路由统一与未知入口修复；圆角随密度、空图标兜底、切镜头竞态与远端帧解码护栏；诊断弹层与胶囊行 UI 优化。"
+  "time": "2026-12-23",
+  "changelog": "3.15.0 修共享屏幕/视频通话模糊、扭曲、卡顿：修正 ImageReader stride 与相机旋转，三档自适应画质、TCP 异步写队列、画面帧只走 TCP、去重窗口扩容。"
 }

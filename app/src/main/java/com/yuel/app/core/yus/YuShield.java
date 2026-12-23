@@ -184,6 +184,15 @@ public final class YuShield {
                 + "switchCamera 加单次在途避免 guardCamera 双开摄像头；远端画面帧按 1280px 降采样\n"
                 + "UiKit.dpR 改真实 density（原 r*3 像素在 2x/3x 屏圆角不一致）；\n"
                 + "空图标不再 setImageResource(0)，改语义色字母块；诊断改可复制弹层，胶囊行不再被撑爆", safe);
+        r.add("实时画质与流畅度守护", "3.15.0 共享屏幕模糊/卡顿根因：采集写死 480 宽 + JPEG 40 + 90ms 限帧，\n"
+                + "超限再一刀切 360/q35；相机写死 320x240 + JPEG 40 且 NV21 横屏帧不旋转，\n"
+                + "竖屏容器里被压成细长横带（图二扭曲）；ImageReader 把 rowStride 当位图宽度，\n"
+                + "带 padding 的行被当成像素，屏幕画面挤压错位（图一扭曲根因）\n"
+                + "新增 YuelVideoProfile 三档（流畅/均衡/高清），按 TCP 失败率、解码失败、\n"
+                + "超限丢弃每秒自适应升降；screenBitmap 逐行按真实 stride 取 RGBA 像素\n"
+                + "相机选 >=640 宽最大支持预览尺寸，按 info.orientation 旋转成竖屏再压缩\n"
+                + "TCP 媒体改异步写队列（画面帧只留最新），采集线程不再同步 flush socket；\n"
+                + "画面帧只走 TCP 避免 UDP 分片报废，去重窗口扩到 2048，接收回收上一帧 Bitmap", safe);
         r.add("自检结论", res.allPass() ? "全部通过：" + res.brief() : "异常项：" + res.failed.toString(),
                 res.allPass() ? safe : notice);
         return r;
@@ -191,7 +200,7 @@ public final class YuShield {
 
     public static boolean selfTest(Context c) {
         YuShieldReport r = report(c);
-        return SIGNATURE.contains("1.0.0") && r.size() >= 31
+        return SIGNATURE.contains("1.0.0") && r.size() >= 32
                 && YuShieldBoundary.selfTest() && YuShieldPolicy.selfTest()
                 && YecStabilityGuard.status().contains("v3")
                 && Yec.selfTest(c).allPass() && r.brief().contains("YU盾 报告");

@@ -133,7 +133,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
         host.addView(avatarText);
         remote = new ImageView(this);
         remote.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        GradientDrawable rb = new GradientDrawable(); rb.setColor(0xFF0B1420);
+        GradientDrawable rb = new GradientDrawable(); rb.setColor(0xFF142238);
         rb.setCornerRadius(UiKit.dp(this, 16)); remote.setBackground(rb);
         remote.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         host.addView(remote);
@@ -613,6 +613,7 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             // 3.12.0 采集就绪守护：授权/接听/切模式后摄像头或屏幕采集若没起来，持续重试并显示真实原因
             ensureLocalCamera();
             if (waiting != null && waiting.getVisibility() == View.VISIBLE) refreshWaiting();
+            call.guardMedia();
             refreshQuality();
             if ("noanswer".equals(call.state())) finish();
             }
@@ -648,7 +649,13 @@ public final class CallActivity extends AppCompatActivity implements YuelCall.Li
             remote.setVisibility(View.VISIBLE);
             if (avatarText != null) avatarText.setVisibility(View.GONE);
         }
+        // 3.15.0 18fps 下回收上一帧，避免每帧 Bitmap 堆积触发 GC 卡顿
+        android.graphics.drawable.Drawable old = remote.getDrawable();
         remote.setImageBitmap(bm);
+        if (old instanceof android.graphics.drawable.BitmapDrawable) {
+            android.graphics.Bitmap prev = ((android.graphics.drawable.BitmapDrawable) old).getBitmap();
+            if (prev != null && prev != bm && !prev.isRecycled()) try { prev.recycle(); } catch (Throwable ignored) {}
+        }
         if (waiting != null) waiting.setVisibility(View.GONE);
             }
         });

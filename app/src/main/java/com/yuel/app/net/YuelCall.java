@@ -308,7 +308,13 @@ public final class YuelCall {
                     : android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK;
             camera = android.hardware.Camera.open(pick);
             android.hardware.Camera.Parameters pm = camera.getParameters();
-            pm.setPreviewSize(320, 240); pm.setPreviewFormat(android.graphics.ImageFormat.NV21);
+            // 3.15.0 旧实现写死 320x240 + JPEG 40：画面必然糊；且 NV21 横屏帧
+            // 不按传感器方向旋转，竖屏容器里被压成一条横向细带（图二「扭曲」根因）。
+            final int[] size = pickPreviewSize(pm);
+            final int pw = size[0], ph = size[1];
+            final int rotation = info.orientation;
+            pm.setPreviewSize(pw, ph);
+            pm.setPreviewFormat(android.graphics.ImageFormat.NV21);
             camera.setParameters(pm);
             // 3.12.0：new SurfaceTexture(11) 在无 EGL 上下文的相机线程上构造会抛异常，
             // 被外层 catch 吞掉后 camera=null，而 TextureView 的 surface 回调是一次性的，
@@ -317,22 +323,26 @@ public final class YuelCall {
             if (st != null || localTexture != null)
                 camera.setPreviewTexture(st != null ? st : localTexture);
             else try { camera.setPreviewDisplay(null); } catch (Throwable ignored) {}
-            final byte[] buf = new byte[320 * 240 * 3 / 2];
+            final byte[] buf = new byte[pw * ph * 3 / 2];
             camera.setPreviewCallbackWithBuffer(new android.hardware.Camera.PreviewCallback() {
                 @Override public void onPreviewFrame(byte[] data, android.hardware.Camera cam) {
                     try {
                         if (mediaRunning && K_VIDEO.equals(kind)) {
-                            YuvImage y = new YuvImage(data, android.graphics.ImageFormat.NV21, 320, 240, null);
+                            YuvImage y = new YuvImage(data, android.graphics.ImageFormat.NV21, pw, ph, null);
                             ByteArrayOutputStream o = new ByteArrayOutputStream();
-                            y.compressToJpeg(new android.graphics.Rect(0, 0, 320, 240), 40, o);
-                            sendFrame(o.toByteArray());
+                            y.compressToJpeg(new android.graphics.Rect(0, 0, pw, ph),
+                                    YuelVideoProfile.jpegQuality(), o);
+                            byte[] jpg = rotateJpeg(o.toByteArray(), rotation,
+                                    YuelVideoProfile.jpegQuality());
+                            sendFrame(jpg);
                         }
                         cam.addCallbackBuffer(buf);
                     } catch (Throwable ignored) {}
                 }
             });
             camera.addCallbackBuffer(buf); camera.startPreview();
-            cameraStarts++; cameraDiag = "就绪 · 预览 " + (st != null ? "本机小窗" : "纯回调采集");
+            cameraStarts++; cameraDiag = "就绪 · " + pw + "×" + ph + " 旋转" + rotation
+                    + "° · " + (st != null ? "本机小窗" : "纯回调采集");
         } catch (Throwable e) {
             cameraErrors++; cameraDiag = "启动失败 · " + shortErr(e);
             try { camera.release(); } catch (Throwable ignored2) {}
@@ -348,6 +358,39 @@ public final class YuelCall {
     public long uiErrors() { return uiErrors; }
     public String callUiStatus() {
         return "通话页异常 " + uiErrors + " · " + (lastUiError.isEmpty() ? "无" : lastUiError);
+    }
+    /** 3.15.0 选择 >=640 宽且 <=1280 的最大支持预览尺寸，兼顾清晰度与编码开销 */
+    private static int[] pickPreviewSize(android.hardware.Camera.Parameters pm) {
+        try {
+            java.util.List<android.hardware.Camera.Size> ss = pm.getSupportedPreviewSizes();
+            int bw = 320, bh = 240; long best = 0;
+            if (ss != null) for (android.hardware.Camera.Size z : ss) {
+                if (z.width > 1280 || z.width < 640) continue;
+                long area = (long) z.width * z.height;
+                if (area > best) { best = area; bw = z.width; bh = z.height; }
+            }
+            return new int[]{bw, bh};
+        } catch (Throwable ignored) { return new int[]{320, 240}; }
+    }
+    /** 按传感器方向把 NV21 压出的横屏 JPEG 旋成竖屏，避免远端画面被拉成细长条 */
+    private static byte[] rotateJpeg(byte[] jpg, int deg, int quality) {
+        if (jpg == null || jpg.length == 0 || deg % 360 == 0) return jpg;
+        android.graphics.Bitmap bm = null, out = null;
+        try {
+            bm = BitmapFactory.decodeByteArray(jpg, 0, jpg.length);
+            if (bm == null) return jpg;
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.postRotate(deg);
+            out = android.graphics.Bitmap.createBitmap(bm, 0, 0,
+                    bm.getWidth(), bm.getHeight(), m, true);
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            out.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, o);
+            return o.toByteArray();
+        } catch (Throwable t) { return jpg; }
+        finally {
+            try { if (out != null && out != bm) out.recycle(); } catch (Throwable ignored) {}
+            try { if (bm != null) bm.recycle(); } catch (Throwable ignored) {}
+        }
     }
     private static String shortErr(Throwable t) {
         String m = t == null ? "" : (t.getClass().getSimpleName() + ": " + t.getMessage());
@@ -513,7 +556,7 @@ public final class YuelCall {
             mediaRunning = true;
             Thread t = new Thread(new Runnable() {
                 @Override public void run() {
-                    byte[] buf = new byte[64 * 1024];
+                    byte[] buf = new byte[200 * 1024];
                     while (mediaRunning) {
                         try {
                             DatagramPacket p = new DatagramPacket(buf, buf.length);
@@ -535,6 +578,8 @@ public final class YuelCall {
             startMediaTcpServer();
         } catch (Throwable ignored) { mediaRunning = false; return; }
         frameSeen.clear();
+        startMediaWriter();
+        YuelVideoProfile.reset();
         startAudio();
         if (K_VIDEO.equals(kind)) startCamera(localTexture);
         else stopCameraAsync();
@@ -568,10 +613,10 @@ public final class YuelCall {
     private void deliverFrame(byte tag, long seq, byte[] payload) {
         if (payload == null) return;
         if (seq >= 0 && !frameSeen.add(seq)) return;
-        // 有界去重窗口：超过 512 个序号淘汰最早的一批，覆盖音频+画面混合帧率
-        if (frameSeen.size() > 512) synchronized (frameSeen) {
+        // 3.15.0 帧率提到 18fps 后窗口扩到 2048，避免频繁淘汰导致新帧被误判重复
+        if (frameSeen.size() > 2048) synchronized (frameSeen) {
             java.util.Iterator<Long> it = frameSeen.iterator();
-            for (int i = 0; i < 128 && it.hasNext(); i++) { it.next(); it.remove(); }
+            for (int i = 0; i < 256 && it.hasNext(); i++) { it.next(); it.remove(); }
         }
         YecCrypto.frameOpened(); framesIn++;
         boolean img = tag == 1 || isImage(payload);
@@ -654,16 +699,54 @@ public final class YuelCall {
         try { if (mediaTcpSock != null) mediaTcpSock.close(); } catch (Throwable ignored) {}
         mediaTcpOut = null; mediaTcpSock = null;
     }
+    /** 3.15.0 TCP 媒体异步写队列：采集线程只入队，独立线程按序 flush。
+     *  旧实现在屏幕/相机回调线程里同步 flush 网络 socket，一次阻塞就拖垮采集链，
+     *  表现为共享屏幕卡顿、掉帧；画面帧入队前丢弃同队列待发的旧画面帧（只取最新）。 */
+    private final java.util.LinkedList<byte[]> mediaQueue = new java.util.LinkedList<>();
+    private volatile boolean mediaWriterUp = false;
+    private volatile int mediaWriterGen = 0;
+    private void startMediaWriter() {
+        final int gen = ++mediaWriterGen;
+        mediaWriterUp = true;
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                while (mediaRunning && gen == mediaWriterGen) {
+                    byte[] pkt = null;
+                    synchronized (mediaQueue) {
+                        if (mediaQueue.isEmpty()) try { mediaQueue.wait(300); } catch (Throwable ignored) {}
+                        if (!mediaQueue.isEmpty()) pkt = mediaQueue.removeFirst();
+                    }
+                    if (pkt == null) continue;
+                    synchronized (tcpLock) {
+                        ensureMediaTcp();
+                        final java.io.DataOutputStream o = mediaTcpOut;
+                        if (o == null) { mediaTcpFail++; continue; }
+                        try { o.write(pkt); o.flush(); mediaTcpOk++; bytesOut += pkt.length; }
+                        catch (Throwable ignored) { mediaTcpFail++; closeMediaTcp(); }
+                    }
+                }
+                if (gen == mediaWriterGen) mediaWriterUp = false;
+            }
+        }, "yuel-media-tcp-write");
+        t.setDaemon(true); t.start();
+    }
     private void tcpWrite(byte tag, byte[] framed) {
-        synchronized (tcpLock) {
-            ensureMediaTcp();
-            final java.io.DataOutputStream o = mediaTcpOut;
-            if (o == null) return;
-            try {
-                o.writeInt(framed.length + 1); o.writeByte(tag); o.write(framed); o.flush();
-                mediaTcpOk++; bytesOut += framed.length + 5;
-            } catch (Throwable ignored) { mediaTcpFail++; closeMediaTcp(); }
-        }
+        if (framed == null) return;
+        try {
+            byte[] pkt = new byte[framed.length + 5];
+            java.nio.ByteBuffer.wrap(pkt).putInt(framed.length + 1);
+            pkt[4] = tag;
+            System.arraycopy(framed, 0, pkt, 5, framed.length);
+            synchronized (mediaQueue) {
+                if (tag == 1) {
+                    java.util.Iterator<byte[]> it = mediaQueue.iterator();
+                    while (it.hasNext()) if (it.next()[4] == 1) it.remove();
+                }
+                while (mediaQueue.size() > 32) mediaQueue.removeFirst();
+                mediaQueue.addLast(pkt);
+                mediaQueue.notifyAll();
+            }
+        } catch (Throwable t) { reportUiError("tcpWrite", t); }
     }
 
     private void sendDatagram(byte tag, byte[] data, int len) {
@@ -672,14 +755,16 @@ public final class YuelCall {
                 "yuel-lan", "broadcast", java.util.Arrays.copyOf(data, len));
         if (framed == null) { YecCrypto.frameRejected(); return; }
         YecCrypto.frameSealed();
-        try {
+        // 3.15.0 画面帧跳过 UDP：大 JPEG 会被 IP 分片，丢一片整帧报废
+        if (tag != 1) try {
             byte[] b = new byte[framed.length + 1]; b[0] = tag;
             System.arraycopy(framed, 0, b, 1, framed.length);
             DatagramPacket p = new DatagramPacket(b, b.length,
                     InetAddress.getByName(peerIp), MEDIA_PORT);
             sock.send(p); bytesOut += b.length;
         } catch (Throwable ignored) {}
-        // 3.9.0 同一帧再走 TCP 专线：UDP 被拦时对方仍能听到/看到，seq 去重保证不重叠
+        // 3.9.0 音频帧 UDP + TCP 双发；3.15.0 画面帧只走 TCP：
+        // 大 JPEG 走 UDP 会被 IP 分片，丢一片整帧报废且发送阻塞采集线程，是卡顿主因之一。
         tcpWrite(tag, framed);
     }
     private void startAudio() {
@@ -715,27 +800,29 @@ public final class YuelCall {
     private void sendFrame(byte[] jpg) {
         if (jpg == null || jpg.length == 0) return;
         long now = System.currentTimeMillis();
-        if (now - lastFrameSent < 90) return; // 约 10fps，避免拥塞
-        // 3.10.0：旧实现把 >60KB 的屏幕截图整帧丢弃，共享屏幕的大画面因此永远发不出去。
-        // 先降采样重压，仍超限才丢弃；TCP 帧上限 200000，留足余量。
+        // 3.15.0 旧实现固定 90ms（约 11fps）→ 卡顿；改由画质档位控制（默认 55ms≈18fps）
+        if (now - lastFrameSent < YuelVideoProfile.frameIntervalMs()) return;
         byte[] body = jpg;
-        if (body.length > 150000) {
+        if (body.length > YuelVideoProfile.maxFrameBytes()) {
+            // 3.15.0 不再一刀切 360/q35 把画面压糊：按档位宽度等比缩放 + 略降质量重压
             try {
                 android.graphics.Bitmap bm = BitmapFactory.decodeByteArray(body, 0, body.length);
                 if (bm != null) {
-                    float k = 360f / Math.max(1, bm.getWidth());
+                    int tw = Math.max(480, YuelVideoProfile.targetWidth() * 3 / 4);
+                    float k = Math.min(1f, tw / (float) Math.max(1, bm.getWidth()));
                     android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(bm,
                             Math.max(1, (int) (bm.getWidth() * k)),
                             Math.max(1, (int) (bm.getHeight() * k)), true);
                     ByteArrayOutputStream o = new ByteArrayOutputStream();
-                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 35, o);
+                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG,
+                            Math.max(50, YuelVideoProfile.jpegQuality() - 10), o);
                     body = o.toByteArray();
                     if (small != bm) small.recycle();
                     bm.recycle();
                 }
             } catch (Throwable ignored) {}
         }
-        if (body.length > 150000) { frameDrop++; return; }
+        if (body.length > YuelVideoProfile.maxFrameBytes()) { frameDrop++; return; }
         byte[] tagged = new byte[IMG_MAGIC.length + body.length];
         System.arraycopy(IMG_MAGIC, 0, tagged, 0, IMG_MAGIC.length);
         System.arraycopy(body, 0, tagged, IMG_MAGIC.length, body.length);
@@ -817,18 +904,17 @@ public final class YuelCall {
                         img = reader.acquireLatestImage();
                         if (img == null || !screenOn) return;
                         Image.Plane plane = img.getPlanes()[0];
-                        ByteBuffer bb = plane.getBuffer();
-                        int ps = plane.getPixelStride(), rs = plane.getRowStride();
-                        Bitmap tmp = Bitmap.createBitmap(rs / ps, height, Bitmap.Config.ARGB_8888);
-                        tmp.copyPixelsFromBuffer(bb);
-                        Bitmap bmp = Bitmap.createBitmap(tmp, 0, 0, width, height);
-                        if (bmp != tmp) tmp.recycle();
-                        float k = Math.min(1f, 480f / bmp.getWidth());
+                        // 3.15.0 旧实现用 rowStride/pixelStride 当作位图宽度再 crop：
+                        // 含 padding 的行被当成像素，画面被挤压错位（图一「扭曲」根因）。
+                        // 逐行按真实 stride 取 RGBA 像素，保证 1:1 还原屏幕。
+                        Bitmap bmp = screenBitmap(plane, width, height);
+                        if (bmp == null) return;
+                        float k = Math.min(1f, YuelVideoProfile.targetWidth() / (float) bmp.getWidth());
                         Bitmap small = Bitmap.createScaledBitmap(bmp,
                                 Math.max(1, (int) (bmp.getWidth() * k)),
                                 Math.max(1, (int) (bmp.getHeight() * k)), true);
                         ByteArrayOutputStream o = new ByteArrayOutputStream();
-                        small.compress(Bitmap.CompressFormat.JPEG, 40, o);
+                        small.compress(Bitmap.CompressFormat.JPEG, YuelVideoProfile.jpegQuality(), o);
                         if (small != bmp) small.recycle();
                         bmp.recycle();
                         sendFrame(o.toByteArray());
@@ -844,6 +930,27 @@ public final class YuelCall {
             try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
             vd = null; imageReader = null; screenOn = false;
         }
+    }
+    /** 3.15.0 按 ImageReader 真实 rowStride/pixelStride 逐行取 RGBA_8888 像素，
+     *  不再把带 padding 的整行当作图像宽度；这是共享屏幕画面扭曲/错位的根治点。 */
+    private static Bitmap screenBitmap(Image.Plane plane, int width, int height) {
+        try {
+            ByteBuffer bb = plane.getBuffer();
+            int rs = plane.getRowStride(), ps = plane.getPixelStride();
+            if (rs <= 0 || ps <= 0 || bb.capacity() < (long) rs * height) return null;
+            int[] pixels = new int[width * height];
+            for (int y = 0; y < height; y++) {
+                int off = y * rs;
+                for (int x = 0; x < width; x++) {
+                    int i = off + x * ps;
+                    if (i + 3 >= bb.capacity()) return null;
+                    int r = bb.get(i) & 0xFF, g = bb.get(i + 1) & 0xFF;
+                    int b = bb.get(i + 2) & 0xFF, a = bb.get(i + 3) & 0xFF;
+                    pixels[y * width + x] = (a << 24) | (r << 16) | (g << 8) | b;
+                }
+            }
+            return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+        } catch (Throwable t) { return null; }
     }
     /** 3.12.0 屏幕采集看门狗：VirtualDisplay 在部分 ROM 上会停在授权时刻不投帧，
      *  4 秒无帧即重建采集链路（复用已授权的 MediaProjection），不再让用户对着黑框猜。 */
@@ -896,6 +1003,7 @@ public final class YuelCall {
     }
     private synchronized void stopMedia() {
         mediaRunning = false;
+        synchronized (mediaQueue) { mediaQueue.clear(); mediaQueue.notifyAll(); }
         closeMediaTcp();
         try { if (mediaTcpServer != null) mediaTcpServer.close(); } catch (Throwable ignored) {}
         mediaTcpServer = null;
@@ -932,9 +1040,21 @@ public final class YuelCall {
         if (K_SCREEN.equals(kind)) x += " · " + screenStatus();
         if (uiErrors > 0) x += " · " + callUiStatus();
         // 3.14.0 未接通不显示质量标签（否则邀请阶段误报「较差」）
-        if (active) x += " · " + qualityLabel();
+        if (active) x += " · 画质 " + YuelVideoProfile.name() + " · " + qualityLabel();
         return x;
     }
+    private volatile long lastAdaptTs = 0, lastDropAdapt = 0, lastDecodeAdapt = 0;
+    /** 3.15.0 每秒按真实链路指标升降画质档位，由通话页 tick 调用 */
+    public void guardMedia() {
+        if (!active) return;
+        long now = System.currentTimeMillis();
+        if (now - lastAdaptTs < 1000L) return;
+        lastAdaptTs = now;
+        long drop = frameDrop - lastDropAdapt, dec = decodeFail - lastDecodeAdapt;
+        lastDropAdapt = frameDrop; lastDecodeAdapt = decodeFail;
+        YuelVideoProfile.adapt(mediaQuality(), mediaTcpOk, mediaTcpFail, dec, drop);
+    }
+    public String videoProfileDesc() { return YuelVideoProfile.desc(); }
     /** 3.14.0 真实通话质量：以 TCP 媒体失败率、解码失败、超限丢弃、音频帧速率为依据，
      *  不再写死「通话质量良好」；返回 0=良好 1=一般 2=较差 */
     public int mediaQuality() {
@@ -961,7 +1081,8 @@ public final class YuelCall {
                 + " · 解码失败 " + decodeFail + " · 超限丢弃 " + frameDrop
                 + " · 摄像头 " + cameraDiag + "(" + cameraStarts + "/" + cameraErrors + ")"
                 + (K_SCREEN.equals(kind) ? " · " + screenStatus() : "")
-                + " · " + callUiStatus() + " · 质量 " + mediaQuality();
+                + " · " + callUiStatus() + " · 质量 " + mediaQuality()
+                + " · 画质 " + YuelVideoProfile.desc();
     }
     public static String stateLabel(String st) {
         if ("inviting".equals(st)) return "正在呼叫";
